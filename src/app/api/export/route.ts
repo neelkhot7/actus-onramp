@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { buildPamContract, mapRowToPamAttributes } from "@/lib/actus/pam";
-import { validatePam } from "@/lib/validation";
+import { validatePam, validatePamForActusNative } from "@/lib/validation";
+import { exportPamContract, ExportMode } from "@/lib/actus/export";
 import { createActusContract, getMappingById, getUpload } from "@/lib/persistence";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { uploadId, mappingId, contractType } = body ?? {};
+  const { uploadId, mappingId, contractType, mode = "simple" } = body ?? {};
 
   if (!uploadId || !mappingId) {
     return NextResponse.json({ error: "uploadId and mappingId are required" }, { status: 400 });
@@ -16,6 +17,15 @@ export async function POST(req: NextRequest) {
 
   if (contractType && contractType !== "PAM") {
     return NextResponse.json({ error: "Only PAM export is supported" }, { status: 400 });
+  }
+
+  // Validate export mode
+  const exportMode = mode as ExportMode;
+  if (exportMode !== "simple" && exportMode !== "actus-native") {
+    return NextResponse.json(
+      { error: `Invalid export mode: "${mode}". Must be "simple" or "actus-native"` },
+      { status: 400 }
+    );
   }
 
   const upload = await getUpload(uploadId);
@@ -27,22 +37,48 @@ export async function POST(req: NextRequest) {
 
   const sampleRow = upload.sampleRows[0] ?? {};
   const mapped = mapRowToPamAttributes(sampleRow, mapping.attributeMappings);
-  const issues = validatePam(mapped);
 
-  if (issues.length > 0) {
-    return NextResponse.json({ error: "Validation errors", validation: { ok: false, errors: issues } }, { status: 422 });
+  // Choose validation based on export mode
+  let issues;
+  if (exportMode === "actus-native") {
+    issues = validatePamForActusNative(mapped);
+  } else {
+    issues = validatePam(mapped);
   }
 
-  const payload = buildPamContract(mapped as Record<string, string>);
-  const contractId = crypto.randomUUID();
+  if (issues.length > 0) {
+    return NextResponse.json(
+      { error: "Validation errors", validation: { ok: false, errors: issues } },
+      { status: 422 }
+    );
+  }
 
-  await createActusContract({
-    id: contractId,
-    uploadId,
-    mappingId,
-    contractType: "PAM",
-    payload,
-  });
+  try {
+    // Export in requested mode
+    const payload = exportPamContract(mapped as Record<string, string>, exportMode);
+    const contractId = crypto.randomUUID();
 
-  return NextResponse.json({ contractId, payload });
+    await createActusContract({
+      id: contractId,
+      uploadId,
+      mappingId,
+      contractType: "PAM",
+      payload: payload as unknown as Record<string, unknown>,
+    });
+
+    return NextResponse.json({ 
+      contractId, 
+      payload,
+      exportMode,
+      message: exportMode === "actus-native" 
+        ? "Contract exported in ACTUS native format (ACTUS Service compatible)"
+        : "Contract exported in simple human-readable format",
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return NextResponse.json(
+      { error: `Export failed: ${message}` },
+      { status: 400 }
+    );
+  }
 }

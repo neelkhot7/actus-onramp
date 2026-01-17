@@ -96,6 +96,24 @@ Common questions and solutions.
 
 ---
 
+### 🚢 [ACTUS Native Export Mode](06-ACTUS_NATIVE_EXPORT.md)
+Production-ready export format compatible with ACTUS Service.
+
+**Learn about:**
+- Two export modes: Simple vs ACTUS Native
+- When to use each mode
+- Enum conversion rules
+- ACTUS native format specification
+- Validation rules
+- ACTUS Service integration
+- Troubleshooting
+
+**Use this** to export contracts that work directly with ACTUS Service without manual edits.
+
+**Time to read:** 10-15 minutes
+
+---
+
 ## 📋 Quick Navigation
 
 ### By Role
@@ -104,13 +122,15 @@ Common questions and solutions.
 1. Start with [Getting Started](00-GETTING_STARTED.md)
 2. Follow [Usage Guide](01-USAGE_GUIDE.md)
 3. Refer to [Data Format Guide](04-DATA_FORMAT_GUIDE.md) for formats
-4. Use [FAQ](05-FAQ_TROUBLESHOOTING.md) for questions
+4. Optional: [ACTUS Native Export](06-ACTUS_NATIVE_EXPORT.md) for production export
+5. Use [FAQ](05-FAQ_TROUBLESHOOTING.md) for questions
 
 **For Developers:**
 1. Read [System Design](02-SYSTEM_DESIGN.md)
 2. Review [API Reference](03-API_REFERENCE.md)
-3. Check [Data Format Guide](04-DATA_FORMAT_GUIDE.md) for validation rules
-4. Reference [FAQ](05-FAQ_TROUBLESHOOTING.md) for edge cases
+3. Check [ACTUS Native Export](06-ACTUS_NATIVE_EXPORT.md) for export modes
+4. Check [Data Format Guide](04-DATA_FORMAT_GUIDE.md) for validation rules
+5. Reference [FAQ](05-FAQ_TROUBLESHOOTING.md) for edge cases
 
 **For System Administrators:**
 1. Read [System Design](02-SYSTEM_DESIGN.md) - Architecture section
@@ -128,6 +148,7 @@ Common questions and solutions.
 - **Map my fields correctly** → [Usage Guide](01-USAGE_GUIDE.md) → Step 3-4
 - **Understand validation** → [Usage Guide](01-USAGE_GUIDE.md) → Step 5
 - **Export my data** → [Usage Guide](01-USAGE_GUIDE.md) → Step 6
+- **Export for ACTUS Service** → [ACTUS Native Export](06-ACTUS_NATIVE_EXPORT.md)
 - **Understand ACTUS codes** → [Data Format Guide](04-DATA_FORMAT_GUIDE.md)
 - **Fix validation errors** → [FAQ](05-FAQ_TROUBLESHOOTING.md) → Validation Errors
 - **Integrate programmatically** → [API Reference](03-API_REFERENCE.md)

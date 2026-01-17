@@ -70,6 +70,14 @@ export default function DocsPage() {
     }
   }, []);
 
+  // Auto-load documentation when selectedDoc changes
+  useEffect(() => {
+    if (isHydrated && selectedDoc) {
+      loadDoc(selectedDoc);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDoc, isHydrated]);
+
   const loadDoc = async (docId: string) => {
     setLoading(true);
     setError(null);

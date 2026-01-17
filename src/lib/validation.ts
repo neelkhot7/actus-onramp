@@ -6,6 +6,12 @@ import {
   normalizeInterestRate,
   normalizeDate,
 } from "./actus/pam";
+import {
+  convertDayCountConvention,
+  convertInterestPaymentCycle,
+  validateContractRole,
+  validateContractType,
+} from "./actus/enums";
 
 const roleAllowList = ["RPA", "RPL", "LRC", "LRA", "BOTH", "BUY", "SELL"];
 
@@ -96,6 +102,98 @@ export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>
       errors.push({ 
         field: "cycleOfInterestPayment", 
         message: `cycleOfInterestPayment could not be normalized. Valid formats: "Annual"/"P1Y", "Semi-annual"/"P6M", "Quarterly"/"P3M", etc.` 
+      });
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Validate PAM attributes for ACTUS native export mode.
+ * 
+ * This is stricter than simple validation - it validates enum compatibility
+ * and conversion. All values must be convertible to ACTUS native format.
+ * 
+ * @param attributes - Normalized PAM attributes
+ * @returns Array of validation issues (empty if valid)
+ */
+export function validatePamForActusNative(
+  attributes: Partial<Record<PamAttributeKey, string>>
+): ValidationIssue[] {
+  const errors: ValidationIssue[] = [];
+
+  // First, run basic validation
+  const basicErrors = validatePam(attributes);
+  errors.push(...basicErrors);
+
+  // If basic validation failed, return early
+  if (basicErrors.length > 0) {
+    return errors;
+  }
+
+  // Validate strict ACTUS enum conversions
+  
+  // Contract type must be convertible
+  try {
+    validateContractType(attributes.contractType || "PAM");
+  } catch (err) {
+    errors.push({
+      field: "contractType",
+      message: `Cannot convert to ACTUS native: ${err instanceof Error ? err.message : "Unknown error"}`,
+    });
+  }
+
+  // Contract role must be convertible
+  try {
+    validateContractRole(attributes.contractRole!);
+  } catch (err) {
+    errors.push({
+      field: "contractRole",
+      message: `Cannot convert to ACTUS native: ${err instanceof Error ? err.message : "Unknown error"}`,
+    });
+  }
+
+  // Day count convention must be convertible to ACTUS native format
+  if (attributes.dayCountConvention) {
+    try {
+      convertDayCountConvention(attributes.dayCountConvention);
+    } catch (err) {
+      errors.push({
+        field: "dayCountConvention",
+        message: `Cannot convert to ACTUS native: ${err instanceof Error ? err.message : "Unknown error"}`,
+      });
+    }
+  } else {
+    // Default should also be valid
+    try {
+      convertDayCountConvention("A_365");
+    } catch (err) {
+      errors.push({
+        field: "dayCountConvention",
+        message: `Default A_365 cannot convert: ${err instanceof Error ? err.message : "Unknown error"}`,
+      });
+    }
+  }
+
+  // Interest payment cycle must be convertible to ACTUS native format
+  if (attributes.cycleOfInterestPayment) {
+    try {
+      convertInterestPaymentCycle(attributes.cycleOfInterestPayment);
+    } catch (err) {
+      errors.push({
+        field: "cycleOfInterestPayment",
+        message: `Cannot convert to ACTUS native: ${err instanceof Error ? err.message : "Unknown error"}`,
+      });
+    }
+  } else {
+    // Default should also be valid
+    try {
+      convertInterestPaymentCycle("P1Y");
+    } catch (err) {
+      errors.push({
+        field: "cycleOfInterestPayment",
+        message: `Default P1Y cannot convert: ${err instanceof Error ? err.message : "Unknown error"}`,
       });
     }
   }

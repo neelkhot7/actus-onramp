@@ -52,7 +52,111 @@ All documentation is available in this directory and through the web interface a
 - `lib/persistence.ts` → Prisma client and helpers
 - `prisma/` → schema and migrations
 
+## ACTUS Native Compatibility
+
+### What is ACTUS Native Mode?
+
+ACTUS OnRamp now supports two export modes:
+
+#### 1. Simple Export (Default)
+- Human-readable format
+- Numbers as numbers (e.g., `1000000`)
+- Dates as ISO 8601 date only (e.g., `2025-01-01`)
+- Internal enum format (e.g., `A_365`, `P1Y`)
+- Easier to read, debug, and work with in spreadsheets
+- **Use this** for: data validation, testing, human review
+
+#### 2. ACTUS Native Export (New)
+- ACTUS GitHub test suite compatible
+- Numbers serialized as strings (e.g., `"1000000"`)
+- Dates as full ISO 8601 timestamps (e.g., `"2025-01-01T00:00:00"`)
+- ACTUS-native enum format (e.g., `A365`, `P1YL0`)
+- Strict validation—all values must be ACTUS-compliant
+- **Use this** for: direct simulation in ACTUS Service, production workflows
+
+### Why Two Modes?
+
+1. **Transparency**: ACTUS OnRamp shows what data gets converted and how.
+2. **Flexibility**: Simple mode works for learning; native mode for production.
+3. **Validation**: ACTUS Native mode enforces strict enum conversion, preventing silent errors.
+4. **Compatibility**: Native JSON can be pasted directly into ACTUS Service Community Edition without manual edits.
+
+### Enum Conversion Reference
+
+When exporting to ACTUS Native mode, enums are automatically converted:
+
+| Internal Format | ACTUS Native | Meaning |
+|---|---|---|
+| `A_365` | `A365` | Actual/365 day count |
+| `A_360` | `A360` | Actual/360 day count |
+| `30E_360` | `30E360` | 30E/360 day count |
+| `30_360` | `30/360` | 30/360 day count |
+| `P1Y` | `P1YL0` | Annual interest payment |
+| `P6M` | `P6ML0` | Semi-annual interest payment |
+| `P3M` | `P3ML0` | Quarterly interest payment |
+| `P1M` | `P1ML0` | Monthly interest payment |
+
+### Using Export Modes via API
+
+```bash
+# Default: Simple export
+curl -X POST http://localhost:3000/api/export \
+  -H "Content-Type: application/json" \
+  -d '{
+    "uploadId": "...",
+    "mappingId": "...",
+    "mode": "simple"
+  }'
+
+# ACTUS Native export (production-ready)
+curl -X POST http://localhost:3000/api/export \
+  -H "Content-Type: application/json" \
+  -d '{
+    "uploadId": "...",
+    "mappingId": "...",
+    "mode": "actus-native"
+  }'
+```
+
+### Validation in ACTUS Native Mode
+
+ACTUS Native export performs additional validation:
+
+1. **Enum Compatibility**: All enums must be convertible to ACTUS native format.
+2. **Required Fields**: All mandatory PAM fields must be present.
+3. **Type Safety**: Numeric values must be serializable as strings without loss of precision.
+4. **Date Format**: Dates must be valid ISO 8601.
+
+If validation fails, the API returns `422 Unprocessable Entity` with detailed error messages.
+
+### Testing ACTUS Native Compatibility
+
+Unit tests verify:
+- ✅ Enum conversion accuracy (A_365 → A365, P1Y → P1YL0)
+- ✅ JSON structure matches ACTUS GitHub test suite
+- ✅ Numeric values are strings
+- ✅ Dates are full ISO 8601 timestamps
+- ✅ Required fields are present
+- ✅ Export mode defaults and selection
+
+Run tests with:
+```bash
+npm test -- __tests__/actus-native.test.ts
+```
+
+### What's Next?
+
+If you export ACTUS Native JSON, you can:
+
+1. **Download** the contract JSON
+2. **Copy** it into ACTUS Service Community Edition
+3. **Simulate** cashflows without manual edits
+4. **Trust** that enum values and structure are validated
+
+No further ACTUS configuration is needed.
+
 ### Running locally
+
 ```bash
 npm install
 npx prisma migrate dev --name init   # already created; re-run if schema changes
