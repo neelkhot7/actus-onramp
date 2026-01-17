@@ -149,26 +149,40 @@ export default function MappingPage() {
           {upload ? (
             <>
               <div className="field-grid">
-                {pamRequiredAttributes.map((attr) => (
-                  <div key={attr.key} className="stack">
-                    <label htmlFor={attr.key} style={{ fontWeight: "600", fontSize: "14px", marginBottom: "8px" }}>
-                      {attr.label}
-                      <span style={{ color: "var(--error)", marginLeft: "2px" }}>*</span>
-                    </label>
-                    <select
-                      id={attr.key}
-                      value={mapping[attr.key] ?? ""}
-                      onChange={(e) => handleSelectChange(attr.key, e.target.value)}
-                    >
-                      <option value="">Select column</option>
-                      {(availableColumns[attr.key] || []).map((col) => (
-                        <option key={col} value={col}>
-                          {col}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                {pamRequiredAttributes
+                  .filter((attr) => attr.key !== "contractType")
+                  .map((attr) => (
+                    <div key={attr.key} className="stack">
+                      <label htmlFor={attr.key} style={{ fontWeight: "600", fontSize: "14px", marginBottom: "8px" }}>
+                        {attr.label}
+                        {attr.key !== "dayCountConvention" && attr.key !== "cycleOfInterestPayment" && (
+                          <span style={{ color: "var(--error)", marginLeft: "2px" }}>*</span>
+                        )}
+                      </label>
+                      {attr.key === "dayCountConvention" ? (
+                        <input
+                          id={attr.key}
+                          type="text"
+                          value={mapping[attr.key] ?? ""}
+                          onChange={(e) => handleSelectChange(attr.key, e.target.value)}
+                          placeholder="e.g., A_365, A_360, 30E_360"
+                        />
+                      ) : (
+                        <select
+                          id={attr.key}
+                          value={mapping[attr.key] ?? ""}
+                          onChange={(e) => handleSelectChange(attr.key, e.target.value)}
+                        >
+                          <option value="">Select column</option>
+                          {(availableColumns[attr.key] || []).map((col) => (
+                            <option key={col} value={col}>
+                              {col}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  ))}
               </div>
               {sampleRow && (
                 <div className="card stack" style={{ background: "#f8fafc" }}>
@@ -182,12 +196,14 @@ export default function MappingPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {pamRequiredAttributes.map((attr) => (
-                          <tr key={attr.key}>
-                            <td>{attr.label}</td>
-                            <td>{sampleRow[mapping[attr.key] ?? ""] ?? ""}</td>
-                          </tr>
-                        ))}
+                        {pamRequiredAttributes
+                          .filter((attr) => attr.key !== "contractType")
+                          .map((attr) => (
+                            <tr key={attr.key}>
+                              <td>{attr.label}</td>
+                              <td>{sampleRow[mapping[attr.key] ?? ""] ?? ""}</td>
+                            </tr>
+                          ))}
                       </tbody>
                     </table>
                   </div>

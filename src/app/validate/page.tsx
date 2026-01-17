@@ -145,13 +145,15 @@ export default function ValidatePage() {
                 </tr>
               </thead>
               <tbody>
-                {pamRequiredAttributes.map((attr) => (
-                  <tr key={attr.key}>
-                    <td><strong>{attr.label}</strong></td>
-                    <td><code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{mapping.attributeMappings[attr.key] ?? "—"}</code></td>
-                    <td>{upload.sampleRows?.[0]?.[mapping.attributeMappings[attr.key] ?? ""] ?? "—"}</td>
-                  </tr>
-                ))}
+                {pamRequiredAttributes
+                  .filter((attr) => attr.key !== "contractType")
+                  .map((attr) => (
+                    <tr key={attr.key}>
+                      <td><strong>{attr.label}</strong></td>
+                      <td><code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{mapping.attributeMappings[attr.key] ?? "—"}</code></td>
+                      <td>{upload.sampleRows?.[0]?.[mapping.attributeMappings[attr.key] ?? ""] ?? "—"}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
