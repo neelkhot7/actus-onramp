@@ -73,29 +73,17 @@ export default function ExportPage() {
     <div className="stack">
       <div className="card stack">
         <div className="section-title">
-          <div>
-            <p className="muted">Step 5 · Export</p>
-            <h2>Generate ACTUS-compliant JSON</h2>
-          </div>
-          {exportResult && (
-            <Link className="button secondary" href={`/mapping?uploadId=${uploadId}`}>
-              Adjust mapping
-            </Link>
-          )}
+          <h2>Export</h2>
         </div>
-        <p className="muted">
-          Exports stay aligned to ACTUS naming. The produced JSON is ready to hand to the ACTUS Service—no
-          hidden enrichments.
-        </p>
         <button className="button" onClick={runExport} disabled={loading}>
-          {loading ? "Exporting..." : "Generate JSON"}
+          {loading ? "Exporting..." : "Generate"}
         </button>
         {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
       </div>
 
       {validationResult && !validationResult.ok && (
         <div className="card stack">
-          <h4>Blocking validation issues</h4>
+          <h4>Validation Errors</h4>
           <ul className="stack" style={{ listStyle: "disc", paddingLeft: 20 }}>
             {validationResult.errors.map((err) => (
               <li key={err.field} style={{ color: "#b91c1c" }}>
@@ -103,23 +91,22 @@ export default function ExportPage() {
               </li>
             ))}
           </ul>
-          <p className="muted">Fix the mapping or source data, then run validation again.</p>
         </div>
       )}
 
       {exportResult && (
         <div className="card stack">
           <div className="section-title">
-            <h4>ACTUS contract payload</h4>
+            <h4>Result</h4>
             <div className="stack" style={{ flexDirection: "row", gap: 10 }}>
               <button className="button secondary" onClick={downloadJson}>
-                Download JSON
+                Download
               </button>
               <button
                 className="button secondary"
                 onClick={() => navigator.clipboard.writeText(JSON.stringify(exportResult.payload, null, 2))}
               >
-                Copy JSON
+                Copy
               </button>
             </div>
           </div>
@@ -135,7 +122,6 @@ export default function ExportPage() {
           >
             {JSON.stringify(exportResult.payload, null, 2)}
           </pre>
-          <p className="muted">Contract ID: {exportResult.contractId}</p>
         </div>
       )}
     </div>

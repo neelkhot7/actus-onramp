@@ -9,9 +9,15 @@ function isIsoDate(value: string): boolean {
   return Number.isFinite(parsed);
 }
 
+function cleanNumeric(value: string): string {
+  if (!value) return value;
+  return value.replace(/,/g, "").replace(/%/g, "").trim();
+}
+
 function isNumber(value: string): boolean {
   if (value === undefined || value === null) return false;
-  return !Number.isNaN(Number(value));
+  const cleaned = cleanNumeric(value);
+  return !Number.isNaN(Number(cleaned));
 }
 
 export type ValidationIssue = { field: PamAttributeKey; message: string };
@@ -46,12 +52,18 @@ export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>
     errors.push({ field: "maturityDate", message: "maturityDate must be a valid date." });
   }
 
-  if (attributes.notionalPrincipal && !isNumber(attributes.notionalPrincipal)) {
-    errors.push({ field: "notionalPrincipal", message: "notionalPrincipal must be numeric." });
+  if (attributes.notionalPrincipal) {
+    const cleaned = cleanNumeric(attributes.notionalPrincipal);
+    if (!isNumber(cleaned)) {
+      errors.push({ field: "notionalPrincipal", message: "notionalPrincipal must be numeric." });
+    }
   }
 
-  if (attributes.nominalInterestRate && !isNumber(attributes.nominalInterestRate)) {
-    errors.push({ field: "nominalInterestRate", message: "nominalInterestRate must be numeric." });
+  if (attributes.nominalInterestRate) {
+    const cleaned = cleanNumeric(attributes.nominalInterestRate);
+    if (!isNumber(cleaned)) {
+      errors.push({ field: "nominalInterestRate", message: "nominalInterestRate must be numeric." });
+    }
   }
 
   if (

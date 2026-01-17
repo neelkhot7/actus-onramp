@@ -6,9 +6,9 @@ import { useSearchParams } from "next/navigation";
 import { PamMapping, pamRequiredAttributes, suggestPamMapping } from "@/lib/actus/pam";
 
 const contractOptions = [
-  { id: "PAM", label: "PAM · Principal at Maturity", status: "Supported" },
-  { id: "ANN", label: "ANN · Annuity", status: "Preview" },
-  { id: "LAM", label: "LAM · Linear Amortizer", status: "Preview" },
+  { id: "PAM", label: "PAM - Principal at Maturity", status: "Supported" },
+  { id: "ANN", label: "ANN - Annuity", status: "Preview" },
+  { id: "LAM", label: "LAM - Linear Amortizer", status: "Preview" },
 ];
 
 type UploadPayload = {
@@ -32,6 +32,11 @@ export default function MappingPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleContractTypeChange = (type: string) => {
+    setContractType(type);
+    setMapping((prev) => ({ ...prev, contractType: type }));
+  };
+
   useEffect(() => {
     if (!uploadId) return;
     const fetchUpload = async () => {
@@ -48,6 +53,19 @@ export default function MappingPage() {
   }, [uploadId]);
 
   const sampleRow = useMemo(() => upload?.sampleRows?.[0] ?? null, [upload]);
+
+  const availableColumns = useMemo(() => {
+    if (!upload) return {};
+    const selectedValues = Object.values(mapping).filter((v) => v && v !== "PAM");
+    const result: Record<string, string[]> = {};
+    pamRequiredAttributes.forEach((attr) => {
+      const currentValue = mapping[attr.key];
+      result[attr.key] = upload.columns.filter(
+        (col) => col === currentValue || !selectedValues.includes(col)
+      );
+    });
+    return result;
+  }, [upload, mapping]);
 
   const handleSelectChange = (key: string, value: string) => {
     setMapping((prev) => ({ ...prev, [key]: value }));
@@ -86,39 +104,25 @@ export default function MappingPage() {
     <div className="stack">
       <div className="card stack">
         <div className="section-title">
-          <div>
-            <p className="muted">Step 2 · Contract type</p>
-            <h2>Declare how you want to map</h2>
-          </div>
+          <h2>Contract Type</h2>
           {mappingId && (
             <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}`}>
-              Run validation
+              Next
             </Link>
           )}
         </div>
-        <p className="muted">
-          PAM is fully supported end-to-end. ANN and LAM are preview-only to keep the focus on ACTUS
-          onboarding, not analytics. Selection stays explicit—no silent guessing.
-        </p>
-        <div className="stack">
+        <div className="stack" style={{ gap: 16 }}>
           {contractOptions.map((option) => (
-            <label key={option.id} style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <label key={option.id} style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
               <input
                 type="radio"
                 name="contractType"
                 value={option.id}
                 checked={contractType === option.id}
-                onChange={() => setContractType(option.id)}
+                onChange={() => handleContractTypeChange(option.id)}
+                style={{ margin: 0, flexShrink: 0 }}
               />
-              <div>
-                <strong>{option.label}</strong>
-                <div className="muted" style={{ fontSize: 13 }}>
-                  {option.status === "Supported" ? "Full mapping + validation + export" : "Preview only"}
-                </div>
-              </div>
-              <span className={`badge ${option.status === "Supported" ? "" : "draft"}`}>
-                {option.status}
-              </span>
+              <span style={{ fontWeight: 600 }}>{option.label}</span>
             </label>
           ))}
         </div>
@@ -127,12 +131,9 @@ export default function MappingPage() {
       {contractType === "PAM" && (
         <div className="card stack">
           <div className="section-title">
-            <div>
-              <p className="muted">Step 3 · Mapping</p>
-              <h3>Map CSV columns to ACTUS PAM attributes</h3>
-            </div>
+            <h3>Mapping</h3>
             <button className="button" onClick={handleSave} disabled={saving || !upload}>
-              {saving ? "Saving..." : "Save mapping"}
+              {saving ? "Saving..." : "Save"}
             </button>
           </div>
           {upload ? (
@@ -140,42 +141,31 @@ export default function MappingPage() {
               <div className="field-grid">
                 {pamRequiredAttributes.map((attr) => (
                   <div key={attr.key} className="stack">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <label htmlFor={attr.key}>{attr.label}</label>
-                      <span className="badge">Required</span>
-                    </div>
+                    <label htmlFor={attr.key}>{attr.label}</label>
                     <select
                       id={attr.key}
                       value={mapping[attr.key] ?? ""}
                       onChange={(e) => handleSelectChange(attr.key, e.target.value)}
                     >
-                      <option value="">Select a column</option>
-                      {upload.columns.map((col) => (
+                      <option value="">Select column</option>
+                      {(availableColumns[attr.key] || []).map((col) => (
                         <option key={col} value={col}>
                           {col}
                         </option>
                       ))}
                     </select>
-                    <p className="muted" style={{ fontSize: 13 }}>
-                      {attr.description}
-                    </p>
                   </div>
                 ))}
               </div>
               {sampleRow && (
                 <div className="card stack" style={{ background: "#f8fafc" }}>
-                  <div className="section-title">
-                    <h4>Preview with first row</h4>
-                    <span className="muted" style={{ fontSize: 13 }}>
-                      No data transformations applied—values are shown exactly as provided.
-                    </span>
-                  </div>
+                  <h4>Preview</h4>
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
                           <th>Attribute</th>
-                          <th>Mapped value</th>
+                          <th>Value</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -196,23 +186,16 @@ export default function MappingPage() {
           )}
           {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
           {mappingId && (
-            <div className="stack" style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-              <span className="badge">Saved</span>
-              <Link className="button secondary" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}`}>
-                Proceed to validation
-              </Link>
-            </div>
+            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}`}>
+              Next
+            </Link>
           )}
         </div>
       )}
 
       {contractType !== "PAM" && (
         <div className="card stack">
-          <h3>Preview only</h3>
-          <p className="muted">
-            ANN and LAM are shown for schema visibility. Validation and ACTUS JSON export remain disabled
-            to keep this reference focused and deterministic.
-          </p>
+          <p className="muted">Preview only. Validation and export available for PAM only.</p>
         </div>
       )}
     </div>

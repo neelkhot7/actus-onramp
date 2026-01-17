@@ -81,51 +81,41 @@ export default function ValidatePage() {
     <div className="stack">
       <div className="card stack">
         <div className="section-title">
-          <div>
-            <p className="muted">Step 4 · Validation</p>
-            <h2>Check required PAM attributes</h2>
-          </div>
+          <h2>Validation</h2>
           {result?.ok && mappingId && uploadId && (
             <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}`}>
-              Continue to export
+              Next
             </Link>
           )}
         </div>
-        <p className="muted">
-          We validate only the ACTUS-required PAM attributes. No derived analytics, no synthetic defaults.
-          Errors stay human-readable so audit trails remain clear.
-        </p>
         <button className="button" onClick={runValidation} disabled={loading}>
-          {loading ? "Validating..." : "Run validation"}
+          {loading ? "Validating..." : "Validate"}
         </button>
         {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
       </div>
 
       {result && (
         <div className="card stack">
-          <div className="section-title">
-            <h3>Findings</h3>
-            <span className={`badge ${result.ok ? "" : "draft"}`}>
-              {result.ok ? "Ready" : "Needs fixes"}
-            </span>
-          </div>
           {result.ok ? (
-            <p className="muted">All required PAM attributes are present and well-formed.</p>
+            <p>✓ Valid</p>
           ) : (
-            <ul className="stack" style={{ listStyle: "disc", paddingLeft: 20 }}>
-              {errors.map((err) => (
-                <li key={err.field} style={{ color: "#b91c1c" }}>
-                  {err.message}
-                </li>
-              ))}
-            </ul>
+            <>
+              <h4>Errors</h4>
+              <ul className="stack" style={{ listStyle: "disc", paddingLeft: 20 }}>
+                {errors.map((err) => (
+                  <li key={err.field} style={{ color: "#b91c1c" }}>
+                    {err.message}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       )}
 
-      {upload && mapping && (
+      {upload && mapping && result && (
         <div className="card stack">
-          <h4>Mapped preview</h4>
+          <h4>Preview</h4>
           <div className="table-wrap">
             <table>
               <thead>

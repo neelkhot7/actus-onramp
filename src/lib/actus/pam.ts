@@ -57,23 +57,28 @@ const keywordHints: Record<PamAttributeKey, string[]> = {
   contractType: ["type", "contracttype"],
   contractRole: ["role", "contractrole"],
   currency: ["ccy", "currency", "iso"],
-  initialExchangeDate: ["initial", "start", "issue", "exchange"],
-  maturityDate: ["maturity", "end", "expiry"],
-  notionalPrincipal: ["notional", "principal", "amount"],
-  nominalInterestRate: ["rate", "interest", "coupon"],
-  dayCountConvention: ["dcc", "daycount", "day count"],
+  initialExchangeDate: ["initial", "start", "issue", "exchange", "dt", "date"],
+  maturityDate: ["maturity", "end", "expiry", "mature"],
+  notionalPrincipal: ["notional", "principal", "amount", "amt", "loan"],
+  nominalInterestRate: ["rate", "interest", "coupon", "%"],
+  dayCountConvention: ["dcc", "daycount", "day count", "convention", "cycle"],
 };
 
 export function suggestPamMapping(columns: string[]): PamMapping {
   const mapping: PamMapping = { contractType: "PAM" };
   const lowered = columns.map((c) => c.toLowerCase());
+  const usedColumns = new Set<string>();
 
   pamRequiredAttributes.forEach((attr) => {
     if (attr.key === "contractType") return;
     const hints = keywordHints[attr.key] ?? [];
-    const matchIndex = lowered.findIndex((col) => hints.some((hint) => col.includes(hint)));
+    const matchIndex = lowered.findIndex((col, idx) => {
+      if (usedColumns.has(columns[idx])) return false;
+      return hints.some((hint) => col.includes(hint));
+    });
     if (matchIndex >= 0) {
       mapping[attr.key] = columns[matchIndex];
+      usedColumns.add(columns[matchIndex]);
     }
   });
 
@@ -99,15 +104,20 @@ export function mapRowToPamAttributes(
   return result;
 }
 
+function cleanNumeric(value: string): string {
+  if (!value) return value;
+  return value.replace(/,/g, "").replace(/%/g, "").trim();
+}
+
 export function buildPamContract(attributes: Record<PamAttributeKey, string>) {
   return {
     contractType: "PAM",
     contractRole: attributes.contractRole,
-    currency: attributes.currency,
+    currency: attributes.currency.toUpperCase(),
     initialExchangeDate: attributes.initialExchangeDate,
     maturityDate: attributes.maturityDate,
-    notionalPrincipal: attributes.notionalPrincipal,
-    nominalInterestRate: attributes.nominalInterestRate,
+    notionalPrincipal: cleanNumeric(attributes.notionalPrincipal),
+    nominalInterestRate: cleanNumeric(attributes.nominalInterestRate),
     dayCountConvention: attributes.dayCountConvention,
   } satisfies Record<PamAttributeKey, string>;
 }

@@ -1,0 +1,6 @@
+Loan ID,Borrower Name,Loan Amt ($),Rate %,CCY,Start Dt,Maturity Dt,Interest Cycle,Notes
+LN-2024-001,Acme Manufacturing Inc,"1,000,000",6,USD,01-01-25,01-01-28,Annual,Standard term loan
+LN-2024-002,GreenField Energy Pvt Ltd,500000,5.5,usd,2024/07/01,2027/07/01,12M,Floating reset annually
+LN-2024-003,EuroTrade GmbH,250000,7.25,EUR,15-Mar-2025,15-Mar-2026,Yearly,Short-term facility
+LN-2024-004,Orion Logistics,"750,000.00",6.0,USD,2025-02-10,2026-02-10,Once per year,—
+LN-2024-005,Sunrise Retail LLP,1000000,6%,USD,2025.01.01,2028.01.01,1Y,Includes covenant
