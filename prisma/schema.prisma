@@ -1,0 +1,41 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Upload {
+  id         String           @id
+  filename   String
+  columns    String[]
+  sampleRows Json
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  mappings   MappingConfig[]
+  contracts  ActusContract[]
+}
+
+model MappingConfig {
+  id                 String          @id
+  uploadId           String
+  contractType       String
+  attributeMappings  Json
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  upload             Upload          @relation(fields: [uploadId], references: [id])
+  contracts          ActusContract[]
+}
+
+model ActusContract {
+  id            String   @id
+  uploadId      String
+  mappingId     String
+  contractType  String
+  payload       Json
+  createdAt     DateTime @default(now())
+  upload        Upload   @relation(fields: [uploadId], references: [id])
+  mapping       MappingConfig @relation(fields: [mappingId], references: [id])
+}
