@@ -101,39 +101,49 @@ export default function MappingPage() {
   };
 
   return (
-    <div className="stack">
-      <div className="card stack">
+    <div className="stack gap-md">
+      <div className="card stack gap-md">
         <div className="section-title">
-          <h2>Contract Type</h2>
+          <div>
+            <h2>Step 2: Select Contract Type</h2>
+            <p className="text-sm">Choose which type of ACTUS contract you're working with. Currently, PAM (Principal at Maturity) is fully supported with mapping, validation, and export.</p>
+          </div>
           {mappingId && (
             <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}`}>
-              Next
+              Next: Mapping →
             </Link>
           )}
         </div>
-        <div className="stack" style={{ gap: 16 }}>
+        <div className="radio-group">
           {contractOptions.map((option) => (
-            <label key={option.id} style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+            <label key={option.id} className="radio-option">
               <input
                 type="radio"
                 name="contractType"
                 value={option.id}
                 checked={contractType === option.id}
                 onChange={() => handleContractTypeChange(option.id)}
-                style={{ margin: 0, flexShrink: 0 }}
               />
-              <span style={{ fontWeight: 600 }}>{option.label}</span>
+              <div>
+                <div style={{ fontWeight: 600, marginBottom: "2px" }}>{option.label}</div>
+                <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  Status: <span style={{ fontWeight: "600", color: option.id === "PAM" ? "var(--success)" : "var(--warning)" }}>{option.status}</span>
+                </div>
+              </div>
             </label>
           ))}
         </div>
       </div>
 
       {contractType === "PAM" && (
-        <div className="card stack">
+        <div className="card stack gap-md">
           <div className="section-title">
-            <h3>Mapping</h3>
+            <div>
+              <h2>Step 3: Map Columns to ACTUS Attributes</h2>
+              <p className="text-sm">Select which columns from your CSV correspond to each required ACTUS attribute.</p>
+            </div>
             <button className="button" onClick={handleSave} disabled={saving || !upload}>
-              {saving ? "Saving..." : "Save"}
+              {saving ? "Saving Mapping..." : "Save Mapping"}
             </button>
           </div>
           {upload ? (
@@ -141,7 +151,10 @@ export default function MappingPage() {
               <div className="field-grid">
                 {pamRequiredAttributes.map((attr) => (
                   <div key={attr.key} className="stack">
-                    <label htmlFor={attr.key}>{attr.label}</label>
+                    <label htmlFor={attr.key} style={{ fontWeight: "600", fontSize: "14px", marginBottom: "8px" }}>
+                      {attr.label}
+                      <span style={{ color: "var(--error)", marginLeft: "2px" }}>*</span>
+                    </label>
                     <select
                       id={attr.key}
                       value={mapping[attr.key] ?? ""}

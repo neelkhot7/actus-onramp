@@ -42,32 +42,44 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="stack">
-      <div className="card stack">
+    <div className="stack gap-md">
+      <div className="card stack gap-md">
         <div className="section-title">
-          <h2>Upload CSV</h2>
+          <div>
+            <h2>Step 1: Upload CSV</h2>
+            <p className="text-sm">Choose a CSV file containing your contract data. The system will parse headers and show a preview.</p>
+          </div>
           {result?.uploadId && (
             <Link className="button" href={`/mapping?uploadId=${result.uploadId}`}>
-              Next
+              Next: Select Contract Type
             </Link>
           )}
         </div>
-        <form className="stack" onSubmit={handleSubmit}>
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <button className="button" type="submit" disabled={!file || loading}>
-            {loading ? "Parsing..." : "Upload"}
+        <form className="stack gap-md" onSubmit={handleSubmit}>
+          <div>
+            <label htmlFor="csv-file" style={{ display: "block", marginBottom: "8px", fontWeight: "600" }}>Select CSV File</label>
+            <input
+              id="csv-file"
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              style={{ padding: "16px", borderRadius: "10px", border: "2px dashed var(--border)", cursor: "pointer" }}
+            />
+            {file && <p className="text-sm" style={{ marginTop: "6px", color: "var(--success)" }}>✓ Selected: {file.name}</p>}
+          </div>
+          <button className="button" type="submit" disabled={!file || loading} style={{ width: "100%" }}>
+            {loading ? "Parsing CSV..." : "Upload & Preview"}
           </button>
         </form>
-        {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
+        {error && <p className="text-error" style={{ fontWeight: "600", marginTop: "12px" }}>⚠️ {error}</p>}
       </div>
 
       {result && (
-        <div className="card stack">
-          <h3>Preview</h3>
+        <div className="card stack gap-md">
+          <div>
+            <h3>Data Preview</h3>
+            <p className="text-sm">{result.columns.length} columns · {result.sampleRows.length} sample rows</p>
+          </div>
           <div className="table-wrap">
             <table>
               <thead>
@@ -88,9 +100,14 @@ export default function UploadPage() {
               </tbody>
             </table>
           </div>
-          <Link className="button" href={`/mapping?uploadId=${result.uploadId}`}>
-            Next
-          </Link>
+          <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
+            <Link className="button secondary" href="/upload">
+              Choose Different File
+            </Link>
+            <Link className="button" href={`/mapping?uploadId=${result.uploadId}`}>
+              Continue to Mapping →
+            </Link>
+          </div>
         </div>
       )}
     </div>

@@ -28,13 +28,12 @@ export default function RootLayout({
       <body className={`${geistSans.variable} ${geistMono.variable} app-body`}>
         <div className="app-shell">
           <header className="app-header">
-            <div className="brand">ACTUS OnRamp</div>
+            <Link href="/" style={{ textDecoration: "none" }}>
+              <div className="brand">🚀 ACTUS OnRamp</div>
+            </Link>
             <nav className="main-nav">
-              <Link href="/">Overview</Link>
-              <Link href="/upload">Upload</Link>
-              <Link href="/mapping">Mapping</Link>
-              <Link href="/validate">Validate</Link>
-              <Link href="/export">Export</Link>
+              <Link href="/">Home</Link>
+              <a href="https://www.actusfrf.org/" target="_blank" rel="noopener noreferrer">ACTUS Docs</a>
             </nav>
           </header>
           <main className="app-main">{children}</main>

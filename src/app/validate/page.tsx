@@ -78,57 +78,78 @@ export default function ValidatePage() {
   const errors = result?.errors ?? [];
 
   return (
-    <div className="stack">
-      <div className="card stack">
+    <div className="stack gap-md">
+      <div className="card stack gap-md">
         <div className="section-title">
-          <h2>Validation</h2>
+          <div>
+            <h2>Step 4: Validate Mapping</h2>
+            <p className="text-sm">Validate that all required PAM attributes are present and properly mapped.</p>
+          </div>
           {result?.ok && mappingId && uploadId && (
             <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}`}>
-              Next
+              Next: Export →
             </Link>
           )}
         </div>
-        <button className="button" onClick={runValidation} disabled={loading}>
-          {loading ? "Validating..." : "Validate"}
+        <button className="button" onClick={runValidation} disabled={loading} style={{ width: "100%" }}>
+          {loading ? "Running Validation..." : "Validate Data"}
         </button>
-        {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
+        {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
 
       {result && (
-        <div className="card stack">
+        <div className={`card stack gap-md ${result.ok ? "valid" : "invalid"}`} style={{ borderColor: result.ok ? "var(--success)" : "var(--error)" }}>
           {result.ok ? (
-            <p>✓ Valid</p>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <div style={{ fontSize: "24px" }}>✓</div>
+              <div>
+                <h3 style={{ color: "var(--success)", margin: 0 }}>All validations passed</h3>
+                <p className="text-sm" style={{ margin: "4px 0 0 0" }}>Your data is ready for export.</p>
+              </div>
+            </div>
           ) : (
             <>
-              <h4>Errors</h4>
-              <ul className="stack" style={{ listStyle: "disc", paddingLeft: 20 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "12px" }}>
+                <div style={{ fontSize: "24px" }}>⚠️</div>
+                <h3 style={{ color: "var(--error)", margin: 0 }}>{errors.length} validation issue{errors.length !== 1 ? "s" : ""}</h3>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {errors.map((err) => (
-                  <li key={err.field} style={{ color: "#b91c1c" }}>
-                    {err.message}
-                  </li>
+                  <div key={err.field} style={{ 
+                    padding: "10px 12px", 
+                    background: "rgba(220, 38, 38, 0.05)",
+                    border: "1px solid rgba(220, 38, 38, 0.2)",
+                    borderRadius: "8px",
+                    color: "var(--error)",
+                    fontSize: "14px"
+                  }}>
+                    <strong>{err.field}:</strong> {err.message}
+                  </div>
                 ))}
-              </ul>
+              </div>
             </>
           )}
         </div>
       )}
 
       {upload && mapping && result && (
-        <div className="card stack">
-          <h4>Preview</h4>
+        <div className="card stack gap-md">
+          <h3>Data Preview</h3>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Attribute</th>
-                  <th>Value</th>
+                  <th>Mapped Column</th>
+                  <th>Sample Value</th>
                 </tr>
               </thead>
               <tbody>
                 {pamRequiredAttributes.map((attr) => (
                   <tr key={attr.key}>
-                    <td>{attr.label}</td>
-                    <td>{upload.sampleRows?.[0]?.[mapping.attributeMappings[attr.key] ?? ""] ?? ""}</td>
+                    <td><strong>{attr.label}</strong></td>
+                    <td><code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{mapping.attributeMappings[attr.key] ?? "—"}</code></td>
+                    <td>{upload.sampleRows?.[0]?.[mapping.attributeMappings[attr.key] ?? ""] ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

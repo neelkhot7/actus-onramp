@@ -70,58 +70,105 @@ export default function ExportPage() {
   };
 
   return (
-    <div className="stack">
-      <div className="card stack">
+    <div className="stack gap-md">
+      <div className="card stack gap-md">
         <div className="section-title">
-          <h2>Export</h2>
+          <div>
+            <h2>Step 5: Export ACTUS JSON</h2>
+            <p className="text-sm">Generate and download your data as an ACTUS-compliant JSON contract.</p>
+          </div>
         </div>
-        <button className="button" onClick={runExport} disabled={loading}>
-          {loading ? "Exporting..." : "Generate"}
+        <button className="button" onClick={runExport} disabled={loading} style={{ width: "100%" }}>
+          {loading ? "Generating ACTUS JSON..." : "Generate JSON"}
         </button>
-        {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
+        {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
 
       {validationResult && !validationResult.ok && (
-        <div className="card stack">
-          <h4>Validation Errors</h4>
-          <ul className="stack" style={{ listStyle: "disc", paddingLeft: 20 }}>
+        <div className="card stack gap-md" style={{ borderColor: "var(--error)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "12px" }}>
+            <div style={{ fontSize: "24px" }}>⚠️</div>
+            <h3 style={{ color: "var(--error)", margin: 0 }}>Validation Errors</h3>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             {validationResult.errors.map((err) => (
-              <li key={err.field} style={{ color: "#b91c1c" }}>
-                {err.message}
-              </li>
+              <div key={err.field} style={{ 
+                padding: "10px 12px", 
+                background: "rgba(220, 38, 38, 0.05)",
+                border: "1px solid rgba(220, 38, 38, 0.2)",
+                borderRadius: "8px",
+                color: "var(--error)",
+                fontSize: "14px"
+              }}>
+                <strong>{err.field}:</strong> {err.message}
+              </div>
             ))}
-          </ul>
+          </div>
+          <Link className="button secondary" href="/upload">
+            ← Start Over
+          </Link>
         </div>
       )}
 
       {exportResult && (
-        <div className="card stack">
-          <div className="section-title">
-            <h4>Result</h4>
-            <div className="stack" style={{ flexDirection: "row", gap: 10 }}>
-              <button className="button secondary" onClick={downloadJson}>
-                Download
-              </button>
-              <button
-                className="button secondary"
-                onClick={() => navigator.clipboard.writeText(JSON.stringify(exportResult.payload, null, 2))}
-              >
-                Copy
-              </button>
+        <div className="card stack gap-md" style={{ borderColor: "var(--success)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "12px" }}>
+            <div style={{ fontSize: "24px" }}>✓</div>
+            <div>
+              <h3 style={{ color: "var(--success)", margin: 0 }}>Contract Generated</h3>
+              <p className="text-sm" style={{ margin: "4px 0 0 0" }}>Contract ID: <code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{exportResult.contractId}</code></p>
             </div>
           </div>
+          <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+            <button className="button" onClick={downloadJson}>
+              📥 Download JSON
+            </button>
+            <button
+              className="button secondary"
+              onClick={() => navigator.clipboard.writeText(JSON.stringify(exportResult.payload, null, 2))}
+            >
+              📋 Copy to Clipboard
+            </button>
+          </div>
+          <p className="text-sm">This ACTUS-compliant JSON is ready for the ACTUS Service.</p>
+        </div>
+      )}
+
+      {exportResult && (
+        <div className="card stack gap-md">
+          <h3>Generated Contract (JSON)</h3>
           <pre
             style={{
               background: "#0f172a",
               color: "#e2e8f0",
-              padding: 16,
-              borderRadius: 12,
+              padding: "16px",
+              borderRadius: "12px",
               overflowX: "auto",
-              fontSize: 13,
+              fontSize: "12px",
+              lineHeight: "1.5",
+              maxHeight: "400px",
+              overflowY: "auto",
             }}
           >
             {JSON.stringify(exportResult.payload, null, 2)}
           </pre>
+        </div>
+      )}
+
+      {exportResult && (
+        <div className="card stack gap-md" style={{ background: "linear-gradient(135deg, #f0fffe 0%, #e0f7f4 100%)", border: "1px solid var(--accent)" }}>
+          <h3 style={{ color: "var(--accent-strong)" }}>What's Next?</h3>
+          <ul style={{ listStyle: "disc", paddingLeft: "20px", color: "var(--muted)" }}>
+            <li>Download your generated JSON file</li>
+            <li>Upload to the ACTUS Service for processing</li>
+            <li>The contract will be validated and processed according to ACTUS rules</li>
+            <li>Access the results from the ACTUS dashboard</li>
+          </ul>
+          <div style={{ display: "flex", gap: "12px" }}>
+            <Link className="button" href="/upload">
+              ← Upload Another File
+            </Link>
+          </div>
         </div>
       )}
     </div>
