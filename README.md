@@ -2,7 +2,23 @@
 
 Reference-grade onboarding for the ACTUS Algorithmic Financial Contracts Use Case Competition. The goal: make it trivial to move real-world contract data into ACTUS, with clarity and auditability—not analytics.
 
-### Why onboarding is hard today
+### Documentation Hub
+
+All documentation is available in this directory and through the web interface at `/docs`.
+
+#### 📚 Main Documentation
+- **[INDEX.md](INDEX.md)** - Documentation home and navigation
+- **[00-GETTING_STARTED.md](00-GETTING_STARTED.md)** - Quick start guide (5 min)
+- **[01-USAGE_GUIDE.md](01-USAGE_GUIDE.md)** - Complete workflow instructions
+- **[02-SYSTEM_DESIGN.md](02-SYSTEM_DESIGN.md)** - Technical architecture
+- **[03-API_REFERENCE.md](03-API_REFERENCE.md)** - API endpoints and integration
+- **[04-DATA_FORMAT_GUIDE.md](04-DATA_FORMAT_GUIDE.md)** - Data formats and ACTUS codes
+- **[05-FAQ_TROUBLESHOOTING.md](05-FAQ_TROUBLESHOOTING.md)** - Common questions and issues
+
+#### 🌐 Access Documentation
+- **Web UI**: http://localhost:3000/docs
+- **API**: http://localhost:3000/api/docs/[docId]
+- **Files**: Direct markdown files in this directory
 - Source CSVs rarely match ACTUS attribute names.
 - Required ACTUS fields are easy to miss, and silent defaults hide data quality issues.
 - Teams want a deterministic handoff into the ACTUS Service, without rebuilding ACTUS logic.

@@ -32,7 +32,7 @@ export async function createUpload(params: {
       id: params.id,
       filename: params.filename,
       columns: params.columns,
-      sampleRows: params.sampleRows as unknown as Prisma.JsonValue,
+      sampleRows: params.sampleRows as Prisma.InputJsonValue,
     },
   });
   return created as UploadRecord;
@@ -54,7 +54,7 @@ export async function createMapping(params: {
       id: params.id,
       uploadId: params.uploadId,
       contractType: params.contractType,
-      attributeMappings: params.attributeMappings as unknown as Prisma.JsonValue,
+      attributeMappings: params.attributeMappings as Prisma.InputJsonValue,
     },
   });
   return created as MappingRecord;
@@ -86,7 +86,7 @@ export async function createActusContract(params: {
       uploadId: params.uploadId,
       mappingId: params.mappingId,
       contractType: params.contractType,
-      payload: params.payload as unknown as Prisma.JsonValue,
+      payload: params.payload as Prisma.InputJsonValue,
     },
   });
   return created as ActusContractRecord;

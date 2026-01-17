@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 
 import { PamAttributeKey, pamRequiredAttributes } from "@/lib/actus/pam";
+
+// Skip static generation for this page since it uses query parameters
+export const dynamic = "force-dynamic";
 
 type ValidationResponse = {
   ok: boolean;
@@ -23,16 +25,27 @@ type MappingPayload = {
 };
 
 export default function ValidatePage() {
-  const params = useSearchParams();
-  const uploadId = params.get("uploadId");
-  const mappingId = params.get("mappingId");
-  const contractType = params.get("contractType") ?? "PAM";
+  const [uploadId, setUploadId] = useState<string | null>(null);
+  const [mappingId, setMappingId] = useState<string | null>(null);
+  const [contractType, setContractType] = useState<string>("PAM");
 
   const [upload, setUpload] = useState<UploadPayload | null>(null);
   const [mapping, setMapping] = useState<MappingPayload | null>(null);
   const [result, setResult] = useState<ValidationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Get query params from URL after hydration
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      setUploadId(params.get("uploadId"));
+      setMappingId(params.get("mappingId"));
+      setContractType(params.get("contractType") ?? "PAM");
+    } catch (err) {
+      console.error("Failed to parse query params:", err);
+    }
+  }, []);
 
   useEffect(() => {
     const fetchData = async () => {

@@ -17,9 +17,14 @@ export default function Home() {
             <h1>ACTUS OnRamp</h1>
             <p className="text-sm">Guided onboarding for ACTUS contract data. Transform raw CSV files into validated ACTUS contracts with transparency and auditability.</p>
           </div>
-          <Link className="button" href="/upload">
-            Get Started
-          </Link>
+          <div style={{ display: "flex", gap: "12px" }}>
+            <Link className="button" href="/upload">
+              Get Started
+            </Link>
+            <Link className="button secondary" href="/docs">
+              📚 Documentation
+            </Link>
+          </div>
         </div>
       </div>
 

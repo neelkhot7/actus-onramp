@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { PamMapping, pamRequiredAttributes, suggestPamMapping } from "@/lib/actus/pam";
+
+// Skip static generation for this page since it uses query parameters
+export const dynamic = "force-dynamic";
 
 const contractOptions = [
   { id: "PAM", label: "PAM - Principal at Maturity", status: "Supported" },
@@ -22,8 +24,7 @@ type MappingResponse = {
 };
 
 export default function MappingPage() {
-  const searchParams = useSearchParams();
-  const uploadId = searchParams.get("uploadId");
+  const [uploadId, setUploadId] = useState<string | null>(null);
 
   const [upload, setUpload] = useState<UploadPayload | null>(null);
   const [contractType, setContractType] = useState("PAM");
@@ -36,6 +37,16 @@ export default function MappingPage() {
     setContractType(type);
     setMapping((prev) => ({ ...prev, contractType: type }));
   };
+
+  // Get query params from URL after hydration
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      setUploadId(params.get("uploadId"));
+    } catch (err) {
+      console.error("Failed to parse query params:", err);
+    }
+  }, []);
 
   useEffect(() => {
     if (!uploadId) return;

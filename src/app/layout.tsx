@@ -33,7 +33,8 @@ export default function RootLayout({
             </Link>
             <nav className="main-nav">
               <Link href="/">Home</Link>
-              <a href="https://www.actusfrf.org/" target="_blank" rel="noopener noreferrer">ACTUS Docs</a>
+              <Link href="/docs">Docs</Link>
+              <a href="https://www.actusfrf.org/" target="_blank" rel="noopener noreferrer">ACTUS Spec</a>
             </nav>
           </header>
           <main className="app-main">{children}</main>
