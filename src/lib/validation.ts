@@ -38,10 +38,10 @@ export type ValidationIssue = { field: PamAttributeKey; message: string };
 export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>): ValidationIssue[] {
   const errors: ValidationIssue[] = [];
 
-  // Check required fields (excluding dayCountConvention which has a default)
+  // Check required fields (cycleOfInterestPayment can be optional)
   pamRequiredAttributes.forEach((attr) => {
-    if (attr.key === "dayCountConvention" || attr.key === "cycleOfInterestPayment") {
-      // These can be optional; dayCountConvention defaults to A_365
+    if (attr.key === "cycleOfInterestPayment") {
+      // This can be optional
       return;
     }
     const value = attributes[attr.key];

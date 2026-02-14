@@ -91,6 +91,8 @@ Automatically converts ISO 8601 period codes to ACTUS cycle notation:
 | `P1W` | `P1WL0` | Weekly |
 | `P1D` | `P1DL0` | Daily |
 
+**Important:** OnRamp normalizes common labels ("Annual", "Monthly", "Quarterly") to ACTUS cycles (P1Y, P1M, P3M) before native conversion. Unknown labels still fail loudly.
+
 **Format:** `PxML0` means:
 - `P` = ISO 8601 period prefix
 - `x` = number of months/years

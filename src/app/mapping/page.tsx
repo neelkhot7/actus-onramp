@@ -8,10 +8,13 @@ import { PamMapping, pamRequiredAttributes, suggestPamMapping } from "@/lib/actu
 export const dynamic = "force-dynamic";
 
 const contractOptions = [
-  { id: "PAM", label: "PAM - Principal at Maturity", status: "Supported" },
-  { id: "ANN", label: "ANN - Annuity", status: "Preview" },
-  { id: "LAM", label: "LAM - Linear Amortizer", status: "Preview" },
+  { id: "PAM", label: "PAM - Principal at Maturity", status: "Supported", isPreview: false },
+  { id: "ANN", label: "ANN - Annuity", status: "Preview", isPreview: true },
+  { id: "LAM", label: "LAM - Linear Amortizer", status: "Preview", isPreview: true },
 ];
+
+const previewTooltip =
+  "Schema visible for education and planning. Validation/export intentionally disabled.";
 
 type UploadPayload = {
   uploadId: string;
@@ -120,7 +123,7 @@ export default function MappingPage() {
             <p className="text-sm">Choose which type of ACTUS contract you're working with. Currently, PAM (Principal at Maturity) is fully supported with mapping, validation, and export.</p>
           </div>
           {mappingId && (
-            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}`}>
+            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}`}>
               Next: Mapping →
             </Link>
           )}
@@ -136,7 +139,14 @@ export default function MappingPage() {
                 onChange={() => handleContractTypeChange(option.id)}
               />
               <div>
-                <div style={{ fontWeight: 600, marginBottom: "2px" }}>{option.label}</div>
+                <div style={{ fontWeight: 600, marginBottom: "2px", display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                  <span>{option.label}</span>
+                  {option.isPreview && (
+                    <span className="badge draft" title={previewTooltip}>
+                      Preview Only
+                    </span>
+                  )}
+                </div>
                 <div style={{ fontSize: "12px", color: "var(--muted)" }}>
                   Status: <span style={{ fontWeight: "600", color: option.id === "PAM" ? "var(--success)" : "var(--warning)" }}>{option.status}</span>
                 </div>
@@ -166,7 +176,7 @@ export default function MappingPage() {
                     <div key={attr.key} className="stack">
                       <label htmlFor={attr.key} style={{ fontWeight: "600", fontSize: "14px", marginBottom: "8px" }}>
                         {attr.label}
-                        {attr.key !== "dayCountConvention" && attr.key !== "cycleOfInterestPayment" && (
+                        {attr.key !== "cycleOfInterestPayment" && (
                           <span style={{ color: "var(--error)", marginLeft: "2px" }}>*</span>
                         )}
                       </label>
@@ -191,6 +201,11 @@ export default function MappingPage() {
                             </option>
                           ))}
                         </select>
+                      )}
+                      {attr.key === "cycleOfInterestPayment" && (
+                        <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
+                          Hint: Use ACTUS cycles like P1Y, P6M, P3M (avoid labels like "Annual").
+                        </p>
                       )}
                     </div>
                   ))}
@@ -226,7 +241,7 @@ export default function MappingPage() {
           )}
           {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
           {mappingId && (
-            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}`}>
+            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}`}>
               Next
             </Link>
           )}

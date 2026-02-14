@@ -80,6 +80,19 @@ Detailed reference for all data formats and ACTUS codes.
 
 ---
 
+### 🧭 [Why Mapping Matters](why-mapping-matters.md)
+Deterministic failure example showing how real data breaks without mapping discipline.
+
+**Covers:**
+- Messy CSV input
+- Missing dayCountConvention and invalid enum example
+- Exact validation errors returned by the system
+- Corrected mapping and successful export output
+
+**Time to read:** 5-8 minutes
+
+---
+
 ### ❓ [FAQ & Troubleshooting](05-FAQ_TROUBLESHOOTING.md)
 Common questions and solutions.
 
@@ -149,6 +162,7 @@ Production-ready export format compatible with ACTUS Service.
 - **Understand validation** → [Usage Guide](01-USAGE_GUIDE.md) → Step 5
 - **Export my data** → [Usage Guide](01-USAGE_GUIDE.md) → Step 6
 - **Export for ACTUS Service** → [ACTUS Native Export](06-ACTUS_NATIVE_EXPORT.md)
+- **Understand why mapping matters** → [Why Mapping Matters](why-mapping-matters.md)
 - **Understand ACTUS codes** → [Data Format Guide](04-DATA_FORMAT_GUIDE.md)
 - **Fix validation errors** → [FAQ](05-FAQ_TROUBLESHOOTING.md) → Validation Errors
 - **Integrate programmatically** → [API Reference](03-API_REFERENCE.md)

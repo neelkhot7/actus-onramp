@@ -110,7 +110,6 @@ contractRole,currency,initialExchangeDate,maturityDate,notionalPrincipal,nominal
 
 ### Q: I don't have a column for every field
 **A:** That's OK. Some fields are optional or can be set to defaults:
-- `dayCountConvention` - Can use default (A_365)
 - `cycleOfInterestPayment` - Can leave empty
 - Other fields - Can leave unmapped if not available
 
@@ -121,12 +120,15 @@ But **required fields** must have mappings:
 - maturityDate
 - notionalPrincipal
 - nominalInterestRate
+- dayCountConvention
+
+**Note:** If your CSV uses labels like "Annual" for interest cycles, OnRamp normalizes them to ACTUS cycle codes (P1Y, P3M, P6M) before export.
 
 ### Q: Can I use the same column twice?
 **A:** Yes, the system allows it (though not recommended). Each ACTUS field can map to the same CSV column if needed.
 
 ### Q: What does "dayCountConvention" do?
-**A:** It's a text input (not a column selection). It specifies how to count days for interest accrual:
+**A:** It's a required text input (not a column selection). It specifies how to count days for interest accrual:
 - `A_365` - Actual/365 Fixed (default, most common)
 - `A_360` - Actual/360 (US government)
 - `30E_360` - 30E/360 ISDA (European)

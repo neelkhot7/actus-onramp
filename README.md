@@ -2,6 +2,8 @@
 
 Reference-grade onboarding for the ACTUS Algorithmic Financial Contracts Use Case Competition. The goal: make it trivial to move real-world contract data into ACTUS, with clarity and auditability—not analytics.
 
+ACTUS OnRamp solves the hardest unsolved problem in ACTUS adoption: transforming existing institutional contract data into correct, auditable ACTUS contracts.
+
 ### Documentation Hub
 
 All documentation is available in this directory and through the web interface at `/docs`.
@@ -13,6 +15,8 @@ All documentation is available in this directory and through the web interface a
 - **[02-SYSTEM_DESIGN.md](02-SYSTEM_DESIGN.md)** - Technical architecture
 - **[03-API_REFERENCE.md](03-API_REFERENCE.md)** - API endpoints and integration
 - **[04-DATA_FORMAT_GUIDE.md](04-DATA_FORMAT_GUIDE.md)** - Data formats and ACTUS codes
+- **[06-ACTUS_NATIVE_EXPORT.md](06-ACTUS_NATIVE_EXPORT.md)** - ACTUS Native export mode
+- **[why-mapping-matters.md](why-mapping-matters.md)** - Why mapping and validation matter
 - **[05-FAQ_TROUBLESHOOTING.md](05-FAQ_TROUBLESHOOTING.md)** - Common questions and issues
 
 #### 🌐 Access Documentation
@@ -33,6 +37,12 @@ All documentation is available in this directory and through the web interface a
 - **PAM (Principal at Maturity)**: fully supported — mapping, validation, export.
 - **ANN and LAM**: preview-only — mapping schema visibility, no validation/export.
 - No cashflow generation, analytics, or risk modeling. This system prepares data for ACTUS; it does not replace ACTUS.
+
+### What ACTUS OnRamp Intentionally Does NOT Do
+- No cashflow generation
+- No analytics or risk modeling
+- No AI inference
+- No regulatory interpretation
 
 ### Architecture boundaries
 - **Frontend**: Next.js (App Router, TypeScript). Clean UI, no Tailwind.

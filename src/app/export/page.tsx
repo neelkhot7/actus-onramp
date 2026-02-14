@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 
 import { PamAttributeKey } from "@/lib/actus/pam";
+import type { ExportMode } from "@/lib/actus/export";
 
 // Skip static generation for this page since it uses query parameters
 export const dynamic = "force-dynamic";
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
 type ExportResponse = {
   contractId: string;
   payload: Record<string, unknown>;
+  exportMode?: ExportMode;
+  message?: string;
 };
 
 type ValidationResponse = {
@@ -23,10 +26,18 @@ export default function ExportPage() {
   const [mappingId, setMappingId] = useState<string | null>(null);
   const [contractType, setContractType] = useState<string>("PAM");
 
+  const [exportMode, setExportMode] = useState<ExportMode>("simple");
+
   const [exportResult, setExportResult] = useState<ExportResponse | null>(null);
+  const [simpleExport, setSimpleExport] = useState<ExportResponse | null>(null);
+  const [nativeExport, setNativeExport] = useState<ExportResponse | null>(null);
   const [validationResult, setValidationResult] = useState<ValidationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isPreviewOnly = contractType !== "PAM";
+  const previewTooltip =
+    "Schema visible for education and planning. Validation/export intentionally disabled.";
 
   // Get query params from URL after hydration
   useEffect(() => {
@@ -40,34 +51,73 @@ export default function ExportPage() {
     }
   }, []);
 
+  const postExport = async (mode: ExportMode) => {
+    const res = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uploadId, mappingId, contractType, mode }),
+    });
+
+    const payload = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      return {
+        ok: false as const,
+        error: payload?.error ?? "Export failed",
+        validation: payload?.validation as ValidationResponse | undefined,
+      };
+    }
+
+    return { ok: true as const, data: payload as ExportResponse };
+  };
+
   const runExport = async () => {
     if (!uploadId || !mappingId) {
       setError("Missing uploadId or mappingId.");
       return;
     }
+    if (isPreviewOnly) {
+      setError("Export is disabled for preview-only contract types.");
+      return;
+    }
     setLoading(true);
     setError(null);
     setExportResult(null);
+    setSimpleExport(null);
+    setNativeExport(null);
     setValidationResult(null);
 
-    const res = await fetch("/api/export", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uploadId, mappingId, contractType }),
-    });
-
-    if (!res.ok) {
-      const payload = await res.json().catch(() => null);
-      setError(payload?.error ?? "Export failed");
-      if (payload?.validation) {
-        setValidationResult(payload.validation as ValidationResponse);
+    const primary = await postExport(exportMode);
+    if (!primary.ok) {
+      setError(primary.error);
+      if (primary.validation) {
+        setValidationResult(primary.validation);
       }
       setLoading(false);
       return;
     }
 
-    const data = (await res.json()) as ExportResponse;
-    setExportResult(data);
+    if (exportMode === "simple") {
+      setExportResult(primary.data);
+      setSimpleExport(primary.data);
+      setLoading(false);
+      return;
+    }
+
+    setNativeExport(primary.data);
+
+    const simple = await postExport("simple");
+    if (!simple.ok) {
+      setError(simple.error);
+      if (simple.validation) {
+        setValidationResult(simple.validation);
+      }
+      setLoading(false);
+      return;
+    }
+
+    setSimpleExport(simple.data);
+    setExportResult(primary.data);
     setLoading(false);
   };
 
@@ -91,11 +141,62 @@ export default function ExportPage() {
             <p className="text-sm">Generate and download your data as an ACTUS-compliant JSON contract.</p>
           </div>
         </div>
-        <button className="button" onClick={runExport} disabled={loading} style={{ width: "100%" }}>
-          {loading ? "Generating ACTUS JSON..." : "Generate JSON"}
-        </button>
+        <div className="stack gap-md">
+          <div className="stack">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+              <p className="text-sm" style={{ margin: 0 }}>Export mode</p>
+              {exportMode === "actus-native" && (
+                <span className="badge">ACTUS Native</span>
+              )}
+            </div>
+            <div className="radio-group">
+              <label className="radio-option">
+                <input
+                  type="radio"
+                  name="exportMode"
+                  value="simple"
+                  checked={exportMode === "simple"}
+                  onChange={() => setExportMode("simple")}
+                />
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: "2px" }}>Simple (Human-Readable)</div>
+                  <div className="text-sm">Numbers as numbers, dates as YYYY-MM-DD, internal enums.</div>
+                </div>
+              </label>
+              <label className="radio-option">
+                <input
+                  type="radio"
+                  name="exportMode"
+                  value="actus-native"
+                  checked={exportMode === "actus-native"}
+                  onChange={() => setExportMode("actus-native")}
+                />
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: "2px" }}>ACTUS Native (Production)</div>
+                  <div className="text-sm">Strings for numbers, full ISO timestamps, ACTUS-native enums.</div>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div title={isPreviewOnly ? previewTooltip : undefined}>
+            <button className="button" onClick={runExport} disabled={loading || isPreviewOnly} style={{ width: "100%" }}>
+              {isPreviewOnly ? "Export Disabled (Preview Only)" : loading ? "Generating ACTUS JSON..." : "Generate JSON"}
+            </button>
+          </div>
+        </div>
         {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
+
+      {isPreviewOnly && (
+        <div className="card stack" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <span className="badge draft" title={previewTooltip}>Preview Only</span>
+            <p className="text-sm" style={{ margin: 0, color: "var(--muted)" }}>
+              Schema visible for education and planning. Validation/export intentionally disabled.
+            </p>
+          </div>
+        </div>
+      )}
 
       {validationResult && !validationResult.ok && (
         <div className="card stack gap-md" style={{ borderColor: "var(--error)" }}>
@@ -130,6 +231,9 @@ export default function ExportPage() {
             <div>
               <h3 style={{ color: "var(--success)", margin: 0 }}>Contract Generated</h3>
               <p className="text-sm" style={{ margin: "4px 0 0 0" }}>Contract ID: <code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{exportResult.contractId}</code></p>
+              <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
+                Export Mode: <strong>{exportMode === "actus-native" ? "ACTUS Native" : "Simple"}</strong>
+              </p>
             </div>
           </div>
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
@@ -165,6 +269,65 @@ export default function ExportPage() {
           >
             {JSON.stringify(exportResult.payload, null, 2)}
           </pre>
+        </div>
+      )}
+
+      {exportMode === "actus-native" && nativeExport && simpleExport && (
+        <div className="card stack gap-md" style={{ borderColor: "var(--success)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+            <h3 style={{ margin: 0 }}>ACTUS Native Verification</h3>
+            <span className="badge">Verified</span>
+          </div>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, color: "var(--success)", display: "grid", gap: "8px" }}>
+            <li>✓ Enums converted to ACTUS native format</li>
+            <li>✓ Numeric values serialized as strings</li>
+            <li>✓ Dates serialized as full ISO 8601 timestamps</li>
+            <li>✓ Required PAM fields present</li>
+          </ul>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: "16px",
+            }}
+          >
+            <div className="stack" style={{ gap: "10px" }}>
+              <h4 style={{ margin: 0 }}>Simple Export</h4>
+              <pre
+                style={{
+                  background: "#0f172a",
+                  color: "#e2e8f0",
+                  padding: "16px",
+                  borderRadius: "12px",
+                  overflowX: "auto",
+                  fontSize: "12px",
+                  lineHeight: "1.5",
+                  maxHeight: "360px",
+                  overflowY: "auto",
+                }}
+              >
+                {JSON.stringify(simpleExport.payload, null, 2)}
+              </pre>
+            </div>
+            <div className="stack" style={{ gap: "10px" }}>
+              <h4 style={{ margin: 0 }}>ACTUS Native Export</h4>
+              <pre
+                style={{
+                  background: "#0f172a",
+                  color: "#e2e8f0",
+                  padding: "16px",
+                  borderRadius: "12px",
+                  overflowX: "auto",
+                  fontSize: "12px",
+                  lineHeight: "1.5",
+                  maxHeight: "360px",
+                  overflowY: "auto",
+                }}
+              >
+                {JSON.stringify(nativeExport.payload, null, 2)}
+              </pre>
+            </div>
+          </div>
         </div>
       )}
 
