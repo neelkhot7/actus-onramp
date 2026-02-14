@@ -34,7 +34,7 @@ Strict, auditable enum conversion with validation:
 - Validates all required fields and types
 - Formats dates as full ISO 8601 timestamps
 - Serializes numeric values as strings (precision preserved)
-- Generates `contractID` automatically if not provided
+- Generates `contractIdentifier` automatically if not provided
 - Includes metadata (export mode, timestamp, source)
 
 ### 4. Enhanced Validation (lib/validation.ts)

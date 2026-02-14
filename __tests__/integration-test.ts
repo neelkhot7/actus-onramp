@@ -25,8 +25,8 @@ const testAttributes: Record<PamAttributeKey, string> = {
   contractType: "PAM",
   contractRole: "RPA",
   currency: "USD",
-  initialExchangeDate: "2025-01-01",
-  maturityDate: "2028-01-01",
+  initialExchangeDate: "2025-01-01T00:00:00",
+  maturityDate: "2028-01-01T00:00:00",
   notionalPrincipal: "1000000",
   nominalInterestRate: "0.06",
   dayCountConvention: "A_365",
@@ -135,7 +135,7 @@ console.log("---------------------");
 try {
   const nativeContract = buildActusNativePamContract(testAttributes);
   console.log(`   ✓ ACTUS native contract built successfully`);
-  console.log(`   Contract ID: ${nativeContract.contractID}`);
+  console.log(`   Contract Identifier: ${nativeContract.contractIdentifier}`);
   console.log(`   Mandatory fields present: ✓`);
   console.log(`   Enums converted: ✓`);
   console.log(`   Dates formatted: ✓`);

@@ -30,8 +30,8 @@ const validPamAttributes: Record<PamAttributeKey, string> = {
   contractType: "PAM",
   contractRole: "RPA",
   currency: "USD",
-  initialExchangeDate: "2025-01-01",
-  maturityDate: "2028-01-01",
+  initialExchangeDate: "2025-01-01T00:00:00",
+  maturityDate: "2028-01-01T00:00:00",
   notionalPrincipal: "1000000",
   nominalInterestRate: "0.06",
   dayCountConvention: "A_365",
@@ -158,7 +158,7 @@ describe("ACTUS Native PAM Contract Building", () => {
   test("should build valid ACTUS native contract", () => {
     const contract = buildActusNativePamContract(validPamAttributes, "TEST_ID_123");
 
-    expect(contract.contractID).toBe("TEST_ID_123");
+    expect(contract.contractIdentifier).toBe("TEST_ID_123");
     expect(contract.contractType).toBe("PAM");
     expect(contract.contractRole).toBe("RPA");
     expect(contract.currency).toBe("USD");
@@ -209,6 +209,15 @@ describe("ACTUS Native PAM Contract Building", () => {
 
     expect(() => buildActusNativePamContract(invalid)).toThrow();
   });
+
+  test("should reject percentage-style interest rates", () => {
+    const invalid = {
+      ...validPamAttributes,
+      nominalInterestRate: "6",
+    };
+
+    expect(() => buildActusNativePamContract(invalid)).toThrow();
+  });
 });
 
 describe("ACTUS Native Contract Validation", () => {
@@ -219,7 +228,7 @@ describe("ACTUS Native Contract Validation", () => {
 
   test("should reject contract with missing mandatory fields", () => {
     const incomplete: any = buildActusNativePamContract(validPamAttributes);
-    delete incomplete.contractID;
+    delete incomplete.contractIdentifier;
 
     expect(() => validateActusNativePamContract(incomplete)).toThrow();
   });
@@ -267,7 +276,7 @@ describe("ACTUS GitHub Test Suite Compatibility", () => {
     // Check that structure matches ACTUS GitHub test files
     const keys = Object.keys(contract);
     const mandatoryKeys = [
-      "contractID",
+      "contractIdentifier",
       "contractType",
       "contractRole",
       "currency",

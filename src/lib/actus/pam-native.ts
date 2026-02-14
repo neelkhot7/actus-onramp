@@ -21,7 +21,7 @@ import {
  */
 export interface ActusNativePamContract {
   // Mandatory fields in ACTUS
-  contractID: string;
+  contractIdentifier: string;
   contractType: string;
   contractRole: string;
   currency: string;
@@ -59,14 +59,19 @@ export interface ActusNativePamContract {
  */
 export function formatActusDate(dateStr: string): string {
   if (!dateStr) return "";
-  
-  // If already has time component, return as-is
-  if (dateStr.includes("T")) {
-    return dateStr;
+
+  const trimmed = dateStr.trim();
+  if (isIsoTimestamp(trimmed)) {
+    return trimmed;
   }
-  
-  // Append midnight UTC time
-  return `${dateStr}T00:00:00`;
+
+  if (isIsoDateOnly(trimmed)) {
+    return `${trimmed}T00:00:00`;
+  }
+
+  throw new Error(
+    "Date must be ISO 8601 (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)."
+  );
 }
 
 /**
@@ -98,6 +103,32 @@ export function formatActusNumber(value: string | number): string {
   throw new Error(`Cannot format value: ${value}`);
 }
 
+function formatActusRate(value: string | number): string {
+  const cleaned = formatActusNumber(value);
+  const numeric = parseFloat(cleaned);
+
+  if (Number.isNaN(numeric)) {
+    throw new Error(`Invalid numeric value: "${value}"`);
+  }
+
+  if (numeric >= 1) {
+    throw new Error("nominalInterestRate must be a decimal rate less than 1 (e.g., 0.06)");
+  }
+
+  return cleaned;
+}
+
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+const isoTimestampRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+
+function isIsoDateOnly(value: string): boolean {
+  return isoDateRegex.test(value);
+}
+
+function isIsoTimestamp(value: string): boolean {
+  return isoTimestampRegex.test(value);
+}
+
 /**
  * Build ACTUS native PAM contract JSON from normalized attributes.
  * 
@@ -105,7 +136,7 @@ export function formatActusNumber(value: string | number): string {
  * converted to ACTUS native format.
  * 
  * @param attributes - Normalized PAM attributes
- * @param contractId - Contract ID (generated if not provided)
+ * @param contractId - Contract identifier (generated if not provided)
  * @returns ACTUS native contract JSON
  * @throws Error if validation fails
  */
@@ -123,6 +154,14 @@ export function buildActusNativePamContract(
     throw new Error(`Invalid currency: "${attributes.currency}". Must be 3-letter ISO code.`);
   }
   
+  if (!isIsoTimestamp(attributes.initialExchangeDate)) {
+    throw new Error("initialExchangeDate must be ISO 8601 timestamp (YYYY-MM-DDTHH:MM:SS)");
+  }
+
+  if (!isIsoTimestamp(attributes.maturityDate)) {
+    throw new Error("maturityDate must be ISO 8601 timestamp (YYYY-MM-DDTHH:MM:SS)");
+  }
+
   // Dates as full ISO 8601 timestamps
   const initialExchangeDate = formatActusDate(attributes.initialExchangeDate);
   const maturityDate = formatActusDate(attributes.maturityDate);
@@ -137,7 +176,7 @@ export function buildActusNativePamContract(
   
   // Numeric values as strings
   const notionalPrincipal = formatActusNumber(attributes.notionalPrincipal);
-  const nominalInterestRate = formatActusNumber(attributes.nominalInterestRate);
+  const nominalInterestRate = formatActusRate(attributes.nominalInterestRate);
   
   // Enum conversions
   const dayCountConvention = convertDayCountConvention(
@@ -153,7 +192,7 @@ export function buildActusNativePamContract(
   
   // Build contract object
   const contract: ActusNativePamContract = {
-    contractID: id,
+    contractIdentifier: id,
     contractType,
     contractRole,
     currency,
@@ -195,7 +234,7 @@ export function validateActusNativePamContract(
   
   // Check mandatory fields
   const mandatoryFields = [
-    "contractID",
+    "contractIdentifier",
     "contractType",
     "contractRole",
     "currency",
@@ -214,8 +253,8 @@ export function validateActusNativePamContract(
   }
   
   // Validate field types
-  if (typeof obj.contractID !== "string") {
-    throw new Error("contractID must be a string");
+  if (typeof obj.contractIdentifier !== "string") {
+    throw new Error("contractIdentifier must be a string");
   }
   
   if (typeof obj.contractType !== "string") {
