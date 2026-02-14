@@ -35,6 +35,10 @@ export default function ValidatePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isPreviewOnly = contractType !== "PAM";
+  const previewTooltip =
+    "Schema visible for education and planning. Validation/export intentionally disabled.";
+
   // Get query params from URL after hydration
   useEffect(() => {
     try {
@@ -99,16 +103,34 @@ export default function ValidatePage() {
             <p className="text-sm">Validate that all required PAM attributes are present and properly mapped.</p>
           </div>
           {result?.ok && mappingId && uploadId && (
-            <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}`}>
+            <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}`}>
               Next: Export →
             </Link>
           )}
         </div>
-        <button className="button" onClick={runValidation} disabled={loading} style={{ width: "100%" }}>
-          {loading ? "Running Validation..." : "Validate Data"}
-        </button>
+        <div title={isPreviewOnly ? previewTooltip : undefined}>
+          <button
+            className="button"
+            onClick={runValidation}
+            disabled={loading || isPreviewOnly}
+            style={{ width: "100%" }}
+          >
+            {isPreviewOnly ? "Validation Disabled (Preview Only)" : loading ? "Running Validation..." : "Validate Data"}
+          </button>
+        </div>
         {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
+
+      {isPreviewOnly && (
+        <div className="card stack" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <span className="badge draft" title={previewTooltip}>Preview Only</span>
+            <p className="text-sm" style={{ margin: 0, color: "var(--muted)" }}>
+              Schema visible for education and planning. Validation/export intentionally disabled.
+            </p>
+          </div>
+        </div>
+      )}
 
       {result && (
         <div className={`card stack gap-md ${result.ok ? "valid" : "invalid"}`} style={{ borderColor: result.ok ? "var(--success)" : "var(--error)" }}>

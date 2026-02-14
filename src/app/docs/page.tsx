@@ -44,9 +44,19 @@ const docPages: DocPage[] = [
     description: "Format specifications and ACTUS codes reference"
   },
   {
+    id: "why-mapping-matters",
+    title: "🧭 Why Mapping Matters",
+    description: "Failure example showing why mapping and validation are non-negotiable"
+  },
+  {
     id: "05-FAQ_TROUBLESHOOTING",
     title: "❓ FAQ & Troubleshooting",
     description: "Common questions and solutions"
+  },
+  {
+    id: "06-ACTUS_NATIVE_EXPORT",
+    title: "🚢 ACTUS Native Export",
+    description: "Production-ready export mode compatible with ACTUS Service"
   }
 ];
 

@@ -79,7 +79,7 @@ Choose **PAM** (Principal At Maturity)
 
 - Review auto-suggested mappings
 - Adjust if necessary
-- Some fields have predefined values (e.g., dayCountConvention)
+- Some fields are direct inputs (e.g., dayCountConvention)
 
 ### 6. Validate
 
@@ -104,7 +104,10 @@ Review validation report. If there are errors:
 | notionalPrincipal | Principal amount | 1000000 | Number (can include commas) |
 | nominalInterestRate | Interest rate | 6% or 0.06 | Percentage or decimal |
 | dayCountConvention | Day counting method | A_365, A_360 | ACTUS code |
-| cycleOfInterestPayment | Payment frequency | Annual, P1Y, P6M | Text or ISO period |
+
+### Optional Fields
+
+- **cycleOfInterestPayment** - Payment frequency (Annual, P1Y, P6M)
 
 ## Data Format Normalization
 

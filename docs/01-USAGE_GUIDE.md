@@ -190,7 +190,7 @@ If auto-suggestions are incorrect:
 
 1. **Click dropdown** for each ACTUS attribute
 2. **Select correct column** from list
-3. **Or leave empty** if column not available (some fields optional)
+3. **Or leave empty** if column not available (only cycleOfInterestPayment is optional)
 
 ### Required Fields for PAM
 
@@ -214,11 +214,12 @@ Optional fields:
 
 Some ACTUS attributes don't come from CSV. Instead, enter directly:
 - Enter one of: `A_365`, `A_360`, `30E_360`, `30_360`
-- Or leave default: `A_365`
+- Use `A_365` if no policy-specific value is available
 
 **cycleOfInterestPayment** (Column Selection)
 
 Choose from CSV or leave empty for system defaults.
+OnRamp normalizes common labels in this column ("Annual" -> P1Y, "Quarterly" -> P3M). ACTUS Native export then converts P1Y -> P1YL0.
 
 ### Example Mapping
 

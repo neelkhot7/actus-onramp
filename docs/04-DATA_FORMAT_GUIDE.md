@@ -294,9 +294,9 @@ Used in `currency` field. ISO 4217 3-letter codes.
 - **Description**: Day counting method for interest accrual
 - **Type**: ACTUS code
 - **Valid Values**: A_365, A_360, 30E_360, 30_360
-- **Default**: A_365
+- **Common Default**: A_365 (must be explicitly provided)
 - **Example**: `A_365`
-- **Required**: No (has default)
+- **Required**: Yes
 
 ### Optional Fields
 

@@ -209,14 +209,22 @@ export function mapRowToPamAttributes(
   pamRequiredAttributes.forEach((attr) => {
     const columnName = mapping[attr.key];
     if (!columnName) {
-      // Set defaults for optional fields
-      if (attr.key === "dayCountConvention") {
-        result[attr.key] = defaultDayCountConvention;
-      }
       return;
+    }
+    if (attr.key === "dayCountConvention") {
+      const normalized = columnName.toUpperCase();
+      if (validDayCountConventions.includes(normalized)) {
+        result[attr.key] = normalized;
+        return;
+      }
     }
     const value = row[columnName];
     if (value !== undefined) {
+      if (attr.key === "cycleOfInterestPayment") {
+        const normalized = normalizeInterestCycle(value);
+        result[attr.key] = normalized || value;
+        return;
+      }
       result[attr.key] = value;
     }
   });
