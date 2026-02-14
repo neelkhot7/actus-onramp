@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { buildPamContract, mapRowToPamAttributes } from "@/lib/actus/pam";
+import { mapRowToPamAttributes, normalizeDate, normalizeInterestRate } from "@/lib/actus/pam";
 import { validatePam, validatePamForActusNative } from "@/lib/validation";
 import { exportPamContract, ExportMode } from "@/lib/actus/export";
 import { createActusContract, getMappingById, getUpload } from "@/lib/persistence";
@@ -37,13 +37,14 @@ export async function POST(req: NextRequest) {
 
   const sampleRow = upload.sampleRows[0] ?? {};
   const mapped = mapRowToPamAttributes(sampleRow, mapping.attributeMappings);
+  const normalized = normalizeMappedAttributes(mapped, exportMode);
 
   // Choose validation based on export mode
   let issues;
   if (exportMode === "actus-native") {
-    issues = validatePamForActusNative(mapped);
+    issues = validatePamForActusNative(normalized);
   } else {
-    issues = validatePam(mapped);
+    issues = validatePam(normalized);
   }
 
   if (issues.length > 0) {
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   try {
     // Export in requested mode
-    const payload = exportPamContract(mapped as Record<string, string>, exportMode);
+    const payload = exportPamContract(normalized as Record<string, string>, exportMode);
     const contractId = crypto.randomUUID();
 
     await createActusContract({
@@ -81,4 +82,39 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+}
+
+function normalizeMappedAttributes(
+  attributes: Partial<Record<string, string>>,
+  exportMode: ExportMode
+): Partial<Record<string, string>> {
+  const normalized: Partial<Record<string, string>> = { ...attributes };
+
+  if (attributes.initialExchangeDate) {
+    const normalizedDate = normalizeDate(attributes.initialExchangeDate);
+    normalized.initialExchangeDate = exportMode === "actus-native"
+      ? toActusTimestamp(normalizedDate)
+      : normalizedDate;
+  }
+
+  if (attributes.maturityDate) {
+    const normalizedDate = normalizeDate(attributes.maturityDate);
+    normalized.maturityDate = exportMode === "actus-native"
+      ? toActusTimestamp(normalizedDate)
+      : normalizedDate;
+  }
+
+  if (attributes.nominalInterestRate) {
+    const normalizedRate = normalizeInterestRate(attributes.nominalInterestRate);
+    if (normalizedRate) {
+      normalized.nominalInterestRate = normalizedRate;
+    }
+  }
+
+  return normalized;
+}
+
+function toActusTimestamp(dateStr: string): string {
+  if (!dateStr) return "";
+  return dateStr.includes("T") ? dateStr : `${dateStr}T00:00:00`;
 }

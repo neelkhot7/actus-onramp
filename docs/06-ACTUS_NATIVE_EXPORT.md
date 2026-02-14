@@ -31,7 +31,7 @@ curl -X POST http://localhost:3000/api/export \
   "contractId": "contract-uuid",
   "exportMode": "actus-native",
   "payload": {
-    "contractID": "PAM_RPA_1705425600000",
+    "contractIdentifier": "PAM_RPA_1705425600000",
     "contractType": "PAM",
     "contractRole": "RPA",
     "currency": "USD",
@@ -116,7 +116,7 @@ When exporting in ACTUS Native mode, these fields are always present:
 
 | Field | Type | Example | Notes |
 |---|---|---|---|
-| `contractID` | string | `PAM_RPA_1705425600000` | Unique identifier |
+| `contractIdentifier` | string | `PAM_RPA_1705425600000` | Unique identifier |
 | `contractType` | string | `PAM` | Currently only PAM |
 | `contractRole` | string | `RPA` | ACTUS role code |
 | `currency` | string | `USD` | ISO 4217 code |
@@ -141,6 +141,8 @@ All export modes validate:
 ACTUS Native mode adds strict validation:
 - **Enum Compatibility**: All enums must convert to ACTUS native format
 - **Precision**: Numeric values must maintain decimal precision as strings
+- **Date Format**: Dates must be ISO 8601 timestamps (YYYY-MM-DDTHH:MM:SS)
+- **Rate Format**: `nominalInterestRate` must be a fractional decimal (e.g., 0.06)
 - **Required Fields**: All mandatory PAM fields must be present
 - **Type Safety**: No implicit type coercion
 
@@ -274,8 +276,8 @@ Valid PAM attributes for testing:
   contractType: "PAM",
   contractRole: "RPA",
   currency: "USD",
-  initialExchangeDate: "2025-01-01",
-  maturityDate: "2028-01-01",
+  initialExchangeDate: "2025-01-01T00:00:00",
+  maturityDate: "2028-01-01T00:00:00",
   notionalPrincipal: "1000000",
   nominalInterestRate: "0.06",
   dayCountConvention: "A_365",
@@ -286,7 +288,7 @@ Valid PAM attributes for testing:
 Expected ACTUS native output:
 ```json
 {
-  "contractID": "...",
+  "contractIdentifier": "...",
   "contractType": "PAM",
   "contractRole": "RPA",
   "currency": "USD",

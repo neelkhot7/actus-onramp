@@ -3,8 +3,6 @@ import {
   pamRequiredAttributes, 
   validDayCountConventions,
   normalizeInterestCycle,
-  normalizeInterestRate,
-  normalizeDate,
 } from "./actus/pam";
 import {
   convertDayCountConvention,
@@ -14,12 +12,18 @@ import {
 } from "./actus/enums";
 
 const roleAllowList = ["RPA", "RPL", "LRC", "LRA", "BOTH", "BUY", "SELL"];
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+const isoTimestampRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
 
 function isValidDate(value: string): boolean {
   if (!value) return false;
-  // Try to normalize and see if we get a valid ISO date
-  const normalized = normalizeDate(value);
-  return normalized.length > 0;
+  const trimmed = value.trim();
+  return isoDateRegex.test(trimmed) || isoTimestampRegex.test(trimmed);
+}
+
+function isValidTimestamp(value: string): boolean {
+  if (!value) return false;
+  return isoTimestampRegex.test(value.trim());
 }
 
 function cleanNumeric(value: string): string {
@@ -63,11 +67,17 @@ export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>
   }
 
   if (attributes.initialExchangeDate && !isValidDate(attributes.initialExchangeDate)) {
-    errors.push({ field: "initialExchangeDate", message: "initialExchangeDate must be a valid date (e.g., 2025-01-01 or 01-01-25)." });
+    errors.push({
+      field: "initialExchangeDate",
+      message: "initialExchangeDate must be ISO 8601 (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS).",
+    });
   }
 
   if (attributes.maturityDate && !isValidDate(attributes.maturityDate)) {
-    errors.push({ field: "maturityDate", message: "maturityDate must be a valid date (e.g., 2028-01-01 or 01-01-28)." });
+    errors.push({
+      field: "maturityDate",
+      message: "maturityDate must be ISO 8601 (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS).",
+    });
   }
 
   if (attributes.notionalPrincipal) {
@@ -194,6 +204,31 @@ export function validatePamForActusNative(
       errors.push({
         field: "cycleOfInterestPayment",
         message: `Default P1Y cannot convert: ${err instanceof Error ? err.message : "Unknown error"}`,
+      });
+    }
+  }
+
+  if (attributes.initialExchangeDate && !isValidTimestamp(attributes.initialExchangeDate)) {
+    errors.push({
+      field: "initialExchangeDate",
+      message: "initialExchangeDate must be ISO 8601 timestamp (YYYY-MM-DDTHH:MM:SS).",
+    });
+  }
+
+  if (attributes.maturityDate && !isValidTimestamp(attributes.maturityDate)) {
+    errors.push({
+      field: "maturityDate",
+      message: "maturityDate must be ISO 8601 timestamp (YYYY-MM-DDTHH:MM:SS).",
+    });
+  }
+
+  if (attributes.nominalInterestRate) {
+    const cleaned = cleanNumeric(attributes.nominalInterestRate);
+    const rateValue = parseFloat(cleaned);
+    if (!Number.isNaN(rateValue) && rateValue >= 1) {
+      errors.push({
+        field: "nominalInterestRate",
+        message: "nominalInterestRate must be a decimal rate less than 1 (e.g., 0.06).",
       });
     }
   }
