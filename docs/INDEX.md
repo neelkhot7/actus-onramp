@@ -20,12 +20,12 @@ New to ACTUS OnRamp? Start here!
 Comprehensive step-by-step instructions for every part of the system.
 
 **Covers:**
-1. Data preparation - Prepare your CSV
-2. Upload - Upload and preview files
+1. Data preparation - Prepare CSV/XLSX/JSON contract data
+2. Portfolio setup - Create/select portfolio or individual mode
 3. Contract type selection
-4. Field mapping - Map CSV columns to ACTUS attributes
+4. Field mapping - Map source columns to ACTUS attributes
 5. Validation - Validate your data
-6. Export - Generate and download JSON
+6. Export - Generate portfolio JSON and review lineage
 
 **Best practices** and **troubleshooting** included.
 
@@ -157,7 +157,7 @@ Production-ready export format compatible with ACTUS Service.
 **I want to...**
 
 - **Get started quickly** → [Getting Started](00-GETTING_STARTED.md) (5 min)
-- **Upload my first CSV** → [Usage Guide](01-USAGE_GUIDE.md) → Step 1-2
+- **Upload my first file (CSV/XLSX/JSON)** → [Usage Guide](01-USAGE_GUIDE.md) → Step 1-2
 - **Map my fields correctly** → [Usage Guide](01-USAGE_GUIDE.md) → Step 3-4
 - **Understand validation** → [Usage Guide](01-USAGE_GUIDE.md) → Step 5
 - **Export my data** → [Usage Guide](01-USAGE_GUIDE.md) → Step 6
@@ -199,18 +199,25 @@ Converting flexible input formats to ACTUS-standard output:
 - Rates: Percentages (6%) → decimals (0.06)
 - Cycles: Text (Annual) → ISO periods (P1Y)
 
+### Data Lineage
+Each exported contract now includes an audit trail that traces:
+- ACTUS field → mapped source column → original source value
+- Source upload file and row index
+- Deterministic, regulator-friendly evidence for each generated contract
+
 ---
 
 ## 🚀 Typical Workflow
 
 1. **Prepare Data**
-   - Create CSV with contract information
+   - Create CSV/XLSX/JSON file with contract information
    - Ensure headers are descriptive
    - Use supported date formats
 
-2. **Upload**
+2. **Portfolio Setup + Upload**
    - Open ACTUS OnRamp
-   - Upload your CSV
+   - Choose individual or portfolio mode
+   - Upload your source file(s)
    - Review preview
 
 3. **Select Type**
@@ -227,7 +234,8 @@ Converting flexible input formats to ACTUS-standard output:
    - Confirm success
 
 6. **Export**
-   - Generate ACTUS JSON
+   - Generate ACTUS portfolio JSON
+   - Review optional audit trail (data lineage)
    - Download file
    - Use in ACTUS Service
 
@@ -278,10 +286,12 @@ ACTUS OnRamp performs these automatic transformations:
 ## 📱 Access & Features
 
 ### Web Interface
-- Upload CSV files
+- Upload CSV/XLSX/JSON files
+- Portfolio-level workflow and dashboard
 - Visual field mapping
 - Error feedback
 - JSON preview
+- Contract-level data lineage (audit trail)
 - Download/copy options
 
 ### REST API
@@ -291,7 +301,7 @@ ACTUS OnRamp performs these automatic transformations:
 - Automation capabilities
 
 ### Database
-- Local storage (SQLite)
+- PostgreSQL via Prisma
 - Persistent records
 - Query access
 - Data retrieval
@@ -303,7 +313,7 @@ ACTUS OnRamp performs these automatic transformations:
 ### Current
 - Local storage only
 - No external uploads
-- SQLite database
+- PostgreSQL database
 - Type-safe (TypeScript)
 
 ### For Production
@@ -335,7 +345,7 @@ ACTUS OnRamp performs these automatic transformations:
 ## 📈 Version Information
 
 - **Current Version:** 1.0.0
-- **Last Updated:** 2026-01-17
+- **Last Updated:** 2026-03-14
 - **ACTUS Standard:** Latest
 - **Status:** Production Ready
 
@@ -402,4 +412,4 @@ For issues or questions:
 
 Start with [Getting Started](00-GETTING_STARTED.md) or [Usage Guide](01-USAGE_GUIDE.md).
 
-Last updated: 2026-01-17
+Last updated: 2026-03-14

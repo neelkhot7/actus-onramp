@@ -1,31 +1,52 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parse } from "csv-parse/sync";
-import { createUpload, getUpload } from "@/lib/persistence";
+import { createUpload, getUpload, getPortfolio } from "@/lib/persistence";
+import { parseUploadedFile } from "@/lib/uploadParsers";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   const formData = await req.formData();
   const file = formData.get("file");
+  const portfolioId = formData.get("portfolioId");
 
   if (!file || !(file instanceof File)) {
-    return NextResponse.json({ error: "CSV file is required" }, { status: 400 });
+    return NextResponse.json({ error: "A CSV, XLSX, or JSON file is required" }, { status: 400 });
   }
 
-  const text = await file.text();
-  const records = parse(text, {
-    columns: true,
-    skip_empty_lines: true,
-    relax_column_count: true,
-  }) as Record<string, string>[];
+  if (portfolioId && typeof portfolioId === "string") {
+    const portfolio = await getPortfolio(portfolioId);
+    if (!portfolio) {
+      return NextResponse.json({ error: "Portfolio not found" }, { status: 404 });
+    }
+  }
 
-  const columns = records[0] ? Object.keys(records[0]) : [];
-  const sampleRows = records.slice(0, 5);
-  const uploadId = crypto.randomUUID();
+  try {
+    const parsed = await parseUploadedFile(file);
+    const uploadId = crypto.randomUUID();
 
-  await createUpload({ id: uploadId, filename: file.name ?? "upload.csv", columns, sampleRows: records });
+    await createUpload({
+      id: uploadId,
+      filename: file.name ?? `upload.${parsed.fileType}`,
+      fileType: parsed.fileType,
+      portfolioId: typeof portfolioId === "string" ? portfolioId : null,
+      columns: parsed.columns,
+      sampleRows: parsed.rows,
+    });
 
-  return NextResponse.json({ uploadId, columns, sampleRows });
+    return NextResponse.json({
+      uploadId,
+      portfolioId: typeof portfolioId === "string" ? portfolioId : null,
+      fileType: parsed.fileType,
+      columns: parsed.columns,
+      sampleRows: parsed.rows.slice(0, 5),
+      totalRows: parsed.rows.length,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Could not parse uploaded file" },
+      { status: 400 }
+    );
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -41,7 +62,11 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     uploadId: upload.id,
+    portfolioId: upload.portfolioId,
+    fileType: upload.fileType,
+    filename: upload.filename,
     columns: upload.columns,
     sampleRows: upload.sampleRows.slice(0, 5),
+    totalRows: upload.sampleRows.length,
   });
 }

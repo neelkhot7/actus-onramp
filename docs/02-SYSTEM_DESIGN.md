@@ -19,646 +19,376 @@ Technical architecture and design documentation for ACTUS OnRamp.
 
 ### Purpose
 
-ACTUS OnRamp transforms financial contract data from CSV format into ACTUS-compliant JSON contracts. It serves as a data ingestion and transformation layer for ACTUS services.
+ACTUS OnRamp transforms financial contract data from CSV/XLSX/JSON sources into ACTUS-compliant portfolio JSON with auditable lineage.
 
 ### Key Principles
 
-- **Usability**: Simple 5-step workflow for non-technical users
-- **Compliance**: Strict ACTUS standard adherence
-- **Flexibility**: Accept multiple input formats, normalize to standard output
-- **Reliability**: Comprehensive validation and error handling
-- **Performance**: Fast processing even for large datasets
-- **Maintainability**: Clean, well-documented code
+- Usability: Guided portfolio-first workflow for non-technical users
+- Compliance: ACTUS-aware validation and export modes
+- Flexibility: Multi-format input with deterministic normalization
+- Reliability: Explicit validation and row-level error reporting
+- Traceability: Contract-level data lineage (field → source column → source value)
+- Maintainability: Typed architecture with modular route handlers and libraries
 
 ### Design Goals
 
-1. ✓ Make ACTUS data preparation accessible
-2. ✓ Minimize data entry errors through validation
-3. ✓ Provide clear error messages for troubleshooting
-4. ✓ Support flexible input formats
-5. ✓ Generate production-ready ACTUS JSON
+1. Make ACTUS onboarding portfolio-aware and practical
+2. Minimize data entry errors through mapping + validation
+3. Support both simple and ACTUS-native export outputs
+4. Preserve deterministic, reproducible transformations
+5. Provide regulator-friendly auditability via lineage
 
 ## Architecture
 
 ### High-Level Architecture
 
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│                           Client (Web Browser)                             │
+│                                                                            │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
+│  │    Upload    │  │   Mapping    │  │  Validation  │  │    Export    │    │
+│  │    Page      │  │    Page      │  │    Page      │  │    Page      │    │
+│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘    │
+│         │                 │                 │                 │            │
+└─────────┼─────────────────┼─────────────────┼─────────────────┼────────────┘
+          │                 │                 │                 │
+          v                 v                 v                 v
+┌────────────────────────────────────────────────────────────────────────────┐
+│                              Next.js Server                                │
+│                                                                            │
+│  ┌──────────────────────────────────────────────────────────────────────┐  │
+│  │                             API Routes                               │  │
+│  │  /api/csv   /api/mapping   /api/validation   /api/export             │  │
+│  │  /api/portfolio   /api/docs                                          │  │
+│  └──────────────────────────────────┬───────────────────────────────────┘  │
+│                                     │                                      │
+│  ┌──────────────────────────────────v───────────────────────────────────┐  │
+│  │                        Business Logic Layer                          │  │
+│  │                                                                      │  │
+│  │  ┌────────────────────────────────────────────────────────────────┐  │  │
+│  │  │ ACTUS Contract Processing                                      │  │  │
+│  │  │ - Attribute mapping and normalization                          │  │  │
+│  │  │ - PAM validation and ACTUS-native validation                   │  │  │
+│  │  │ - Contract export (simple and actus-native)                    │  │  │
+│  │  │ - Portfolio cashflow summary + lineage generation              │  │  │
+│  │  └────────────────────────────────────────────────────────────────┘  │  │
+│  │                                                                      │  │
+│  │  ┌────────────────────────────────────────────────────────────────┐  │  │
+│  │  │ File Ingestion + Parsing                                       │  │  │
+│  │  │ - CSV/XLSX/JSON parsing                                        │  │  │
+│  │  │ - Column extraction and row sampling                           │  │  │
+│  │  │ - Upload metadata persistence                                  │  │  │
+│  │  └────────────────────────────────────────────────────────────────┘  │  │
+│  └──────────────────────────────────┬───────────────────────────────────┘  │
+│                                     │                                      │
+└─────────────────────────────────────┼──────────────────────────────────────┘
+                                      │
+                           ┌──────────┴──────────┐
+                           │                     │
+                           v                     v
+                    ┌──────────────┐      ┌──────────────────┐
+                    │ PostgreSQL   │      │ Prisma ORM Layer │
+                    │ (Data Store) │<---->│ (Persistence API)│
+                    └──────────────┘      └──────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    Client (Web Browser)                     │
-│                                                             │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐       │
-│  │   Upload     │  │   Mapping    │  │  Validation  │  etc. │
-│  │   Page       │  │   Page       │  │   Page       │       │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘       │
-│         │                 │                 │               │
-└─────────┼─────────────────┼─────────────────┼───────────────┘
-          │                 │                 │
-          v                 v                 v
-┌─────────────────────────────────────────────────────────────┐
-│                    Next.js Server                           │
-│                                                             │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │                   API Routes                         │   │
-│  │  /api/csv         /api/validation  /api/export       │   │
-│  │  /api/mapping                                        │   │
-│  └──────────────────────────┬───────────────────────────┘   │
-│                             │                               │
-│  ┌──────────────────────────v───────────────────────────┐   │
-│  │               Business Logic Layer                   │   │
-│  │    ┌─────────────────────────────────────────────┐   │   │
-│  │    │ ACTUS PAM Contract Processing               │   │   │
-│  │    │ - Data Normalization                        │   │   │
-│  │    │ - Validation Rules                          │   │   │
-│  │    │ - JSON Generation                           │   │   │
-│  │    └─────────────────────────────────────────────┘   │   │
-│  │                                                      │   │
-│  │    ┌─────────────────────────────────────────────┐   │   │
-│  │    │ CSV Processing                              │   │   │
-│  │    │ - File parsing                              │   │   │
-│  │    │ - Column detection                          │   │   │
-│  │    │ - Row extraction                            │   │   │
-│  │    └─────────────────────────────────────────────┘   │   │
-│  └──────────────────────────┬───────────────────────────┘   │
-│                             │                               │
-└─────────────────────────────┼───────────────────────────────┘
-                              │
-                  ┌───────────┴───────────┐
-                  │                       │
-                  v                       v
-           ┌──────────────┐        ┌──────────────┐
-           │  SQLite DB   │        │   File Store │
-           │ (Prisma ORM) │        │   (uploads)  │
-           └──────────────┘        └──────────────┘
+
+```text
+Browser UI (Next.js App Router pages)
+  -> API Routes (/api/csv, /api/mapping, /api/validation, /api/export, /api/portfolio)
+  -> Domain Logic (mapping, normalization, validation, export, cashflow summary, lineage)
+  -> Persistence Layer (Prisma)
+  -> PostgreSQL
 ```
 
 ### Component Layers
 
-1. **Presentation Layer** (React Components)
-   - User interface pages
-   - Form handling
-   - Result display
-
-2. **API Layer** (Next.js Routes)
-   - HTTP endpoints
-   - Request validation
-   - Response formatting
-
-3. **Business Logic Layer** (Core Services)
-   - ACTUS validation rules
-   - Data normalization
-   - Contract generation
-
-4. **Data Access Layer** (Prisma ORM)
-   - Database operations
-   - Data persistence
-   - Query optimization
+1. Presentation Layer (React/Next client pages)
+2. API Layer (Next route handlers)
+3. Business Logic Layer (ACTUS normalization/validation/export)
+4. Persistence Layer (Prisma-backed repository helpers)
 
 ## Technology Stack
 
 ### Frontend
 
-- **Framework**: React 19.2.3
-- **Build Tool**: Next.js 16.1.3 (with Turbopack)
-- **Styling**: Custom CSS (no framework)
-- **Language**: TypeScript 5.9
-- **HTTP**: Fetch API (native)
+- Framework: React + Next.js App Router
+- Language: TypeScript
+- Styling: Custom CSS
 
 ### Backend
 
-- **Runtime**: Node.js (via Next.js)
-- **Framework**: Next.js API Routes
-- **Language**: TypeScript 5.9
-- **ORM**: Prisma 5.x
+- Runtime: Node.js via Next.js route handlers
+- API: REST-style endpoints
+- Validation/Transform: Custom ACTUS-focused modules
 
 ### Database
 
-- **Engine**: SQLite 3
-- **File Location**: `prisma/dev.db`
-- **Migration Tool**: Prisma Migrate
-
-### Development
-
-- **Package Manager**: npm 10.x
-- **Dev Server**: Next.js dev server (Turbopack)
-- **Code Quality**: ESLint, TypeScript strict mode
+- Engine: PostgreSQL
+- ORM: Prisma
+- Provider: `postgresql` datasource configured via `DATABASE_URL`
 
 ### Deployment
 
-- **Hosting**: Docker container (Ubuntu 24.04.3 LTS)
-- **Port**: 3000
+- Containerized runtime on Ubuntu
+- Server-side API execution in Next.js
 
 ## Core Components
 
-### 1. Upload Module (`src/app/upload/page.tsx`)
+### 1. Upload Module (`src/app/upload/page.tsx` + `src/app/api/csv/route.ts`)
 
-**Responsibility**: Handle CSV file uploads
+Responsibility: Accept file uploads and persist parsed source rows.
 
-**Features**:
-- File input with validation
-- CSV parsing
-- Column detection
-- Sample data extraction
-- Preview display
-- File size limits
+Features:
+- Input formats: CSV, XLSX, JSON
+- Individual or portfolio-attached upload modes
+- Parsed columns and sample rows persisted for downstream mapping
+- File metadata (`fileType`, `filename`, `portfolioId`) captured
 
-**Process**:
-1. User selects CSV file
-2. Component reads file
-3. Parses CSV content
-4. Detects headers
-5. Extracts first row as sample
-6. Stores in database
-7. Shows preview
+### 2. Portfolio Module (`src/app/portfolio/*` + `src/app/api/portfolio/*`)
 
-### 2. Mapping Module (`src/app/mapping/page.tsx`)
+Responsibility: Portfolio lifecycle and dashboard metrics.
 
-**Responsibility**: Map CSV columns to ACTUS attributes
+Features:
+- Create/list portfolios
+- Portfolio detail with upload summaries
+- Currency mix and principal totals
+- Upload readiness insight (mapping presence, contract count)
 
-**Features**:
-- Auto-suggestions based on column names
-- Manual dropdown selection
-- Text input for special fields (e.g., dayCountConvention)
-- Field descriptions
-- Validation of mappings
+### 3. Mapping Module (`src/app/mapping/*` + `src/app/api/mapping/route.ts`)
 
-**Key Logic**:
-```typescript
-// Auto-suggestion keywords
-keywordHints = {
-  contractRole: ["role", "party"],
-  currency: ["ccy", "currency"],
-  initialExchangeDate: ["start", "initial", "inception"],
-  // ... etc
-}
+Responsibility: Map source columns to ACTUS attributes.
 
-// User can override suggestions
-// System validates required fields have mappings
-```
+Features:
+- Auto-suggestions via keyword heuristics
+- Manual override mappings
+- Optional attribute mappings support
+- Versioned mappings per upload (latest mapping retrieval)
 
-### 3. Validation Module (`src/lib/validation.ts`)
+### 4. Validation Module (`src/lib/validation.ts` + `src/app/api/validation/route.ts`)
 
-**Responsibility**: Validate contract data
+Responsibility: Validate normalized attributes before export.
 
-**Validates**:
-- Required fields present
-- Data types correct
-- Values in valid range
-- ACTUS codes recognized
-- Dates parseable
-- Numbers numeric
+Features:
+- Required PAM field checks
+- Date/rate/currency/enum checks
+- Optional field warnings
+- Returns normalized attribute view for UI transparency
 
-**Functions**:
-- `validatePam()` - Main validation function
-- `isValidDate()` - Date format validation
-- `isNumber()` - Numeric field validation
+### 5. Export Module (`src/app/api/export/route.ts` + `src/app/export/page.tsx`)
 
-### 4. ACTUS PAM Module (`src/lib/actus/pam.ts`)
+Responsibility: Build export payloads and traceability output.
 
-**Responsibility**: PAM contract processing
+Features:
+- Export modes: `simple` and `actus-native`
+- Supports single-upload or full-portfolio export
+- Row-level skip reporting for invalid rows
+- Portfolio cashflow summary generation
+- Contract-level lineage records returned by API
 
-**Key Functions**:
+### 6. ACTUS Domain Modules (`src/lib/actus/*`)
 
-```typescript
-// Data normalization
-normalizeDate(dateStr)          // Multiple formats → ISO-8601
-normalizeInterestRate(value)    // 6 or 6% → 0.06
-normalizeInterestCycle(value)   // Annual → P1Y
+Responsibility: Normalize and format PAM contracts.
 
-// Mapping and generation
-mapRowToPamAttributes(row, mapping)  // CSV → attributes
-buildPamContract(attributes)         // Attributes → JSON
-
-// Configuration
-pamRequiredAttributes               // Field definitions
-validDayCountConventions           // Valid codes
-suggestPamMapping(columns)         // Auto-suggestions
-```
-
-### 5. Database Module (`src/lib/persistence.ts`)
-
-**Responsibility**: Data storage and retrieval
-
-**Entities**:
-- `Upload` - Uploaded CSV files
-- `MappingConfig` - Field mappings
-- `ActusContract` - Generated contracts
-
-**Operations**:
-- Create/read uploads
-- Create/read mappings
-- Create/read contracts
-- Query by ID
-- List by upload
-
-### 6. Export Module (`src/app/export/page.tsx`)
-
-**Responsibility**: Final JSON export and download
-
-**Features**:
-- Calls validation
-- Generates contract
-- Displays JSON
-- Download button
-- Copy to clipboard
-- Success feedback
+Key capabilities:
+- Date normalization
+- Rate normalization
+- Interest cycle normalization (e.g., `Annual`, `Y`, `12M` -> `P1Y`)
+- ACTUS-native enum/date/number conversions for production mode
 
 ## Data Flow
 
 ### Complete User Journey
 
-```
-1. Upload Step
-   ├─ User selects CSV file
-   ├─ Component reads file
-   ├─ POST /api/csv with file data
-   ├─ Server: Parse CSV, detect columns, extract sample
-   ├─ Database: Store Upload record
-   ├─ Response: uploadId, columns, sampleRows
-   └─ UI: Show file preview, enable next step
+```text
+1. Portfolio + Upload
+   - Create/select portfolio (optional)
+   - Upload CSV/XLSX/JSON
+   - Persist Upload with parsed columns and rows
 
-2. Contract Type Step
-   ├─ User selects PAM
-   ├─ State: contractType = "PAM"
-   └─ UI: Show mapping options for PAM
+2. Contract Type Selection
+   - Select PAM (current fully supported type)
 
-3. Mapping Step
-   ├─ Auto-suggestions generated
-   ├─ User reviews/adjusts mappings
-   ├─ User enters special fields (dayCountConvention)
-   ├─ POST /api/mapping with mapping config
-   ├─ Database: Store MappingConfig record
-   ├─ Response: mappingId, mapping confirmation
-   └─ UI: Show mapping summary
+3. Mapping
+   - Save attributeMappings + optionalMappings
 
-4. Validation Step
-   ├─ POST /api/validation with uploadId, mappingId
-   ├─ Server:
-   │  ├─ Fetch Upload and MappingConfig
-   │  ├─ Get sample row from upload
-   │  ├─ Map row to attributes using mapping
-   │  ├─ Call validatePam(attributes)
-   │  └─ Return errors or success
-   ├─ Response: validation result, errors if any
-   └─ UI: Show validation report
+4. Validation
+   - Validate normalized sample row attributes
 
-5. Export Step
-   ├─ User clicks Export
-   ├─ POST /api/export with uploadId, mappingId
-   ├─ Server:
-   │  ├─ Fetch Upload and MappingConfig
-   │  ├─ Get sample row
-   │  ├─ Map to attributes
-   │  ├─ Validate (must pass)
-   │  ├─ Call buildPamContract(attributes)
-   │  ├─ Database: Store ActusContract record
-   │  └─ Return payload with contract JSON
-   ├─ Response: contractId, payload (contract JSON)
-   └─ UI: Display JSON, show download button
+5. Export
+   - Export single upload or entire portfolio
+   - Skip invalid rows, return validation errors
+   - Return contracts + cashflow summary + contract lineage
+
+6. Review
+   - Download/copy JSON
+   - Expand/collapse lineage, cashflows, native verification sections in UI
 ```
 
 ### Data Transformation Pipeline
 
-```
-CSV Row
-  ↓
-[normalizeDate, cleanNumeric, normalizeInterestRate]
-  ↓
-Mapped Attributes (still strings)
-  ↓
-validatePam() ✓ Must pass
-  ↓
-buildPamContract()
-  │
-  ├─ normalizeDate() → ISO-8601 dates
-  ├─ normalizeInterestRate() → 0-1 range numbers
-  ├─ parseFloat() → numeric types
-  ├─ normalizeInterestCycle() → ISO 8601 periods
-  ├─ Generate contractIdentifier
-  └─ Build typed object
-  ↓
-ACTUS-Compliant JSON
-  ↓
-Return to client
-  ↓
-Download / Copy / Store
+```text
+Source row
+  -> mapRowToPamAttributes(mapping)
+  -> normalizePamAttributes()
+  -> validatePam() / validatePamForActusNative()
+  -> exportPamContract(mode)
+  -> contract payload + lineage record
 ```
 
 ## Database Schema
 
 ### Tables
 
+#### Portfolio
+
+```prisma
+model Portfolio {
+  id          String   @id
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  uploads     Upload[]
+}
+```
+
 #### Upload
+
 ```prisma
 model Upload {
-  id           String        @id
-  filename     String
-  columns      Json          // ["col1", "col2", ...]
-  sampleRows   Json          // [{ col1: "val1", col2: "val2" }]
-  createdAt    DateTime      @default(now())
-  mappings     MappingConfig[]
-  contracts    ActusContract[]
+  id          String   @id
+  filename    String
+  fileType    String   @default("csv")
+  portfolioId String?
+  columns     String[]
+  sampleRows  Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  mappings    MappingConfig[]
+  contracts   ActusContract[]
+  portfolio   Portfolio? @relation(fields: [portfolioId], references: [id])
 }
 ```
 
 #### MappingConfig
+
 ```prisma
 model MappingConfig {
-  id                  String    @id
-  uploadId            String
-  upload              Upload    @relation(fields: [uploadId], references: [id])
-  contractType        String    // "PAM"
-  attributeMappings   Json      // { contractRole: "col_name", ... }
-  createdAt           DateTime  @default(now())
-  contracts           ActusContract[]
+  id                String   @id
+  uploadId          String
+  contractType      String
+  attributeMappings Json
+  optionalMappings  Json @default("{}")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  upload            Upload @relation(fields: [uploadId], references: [id])
+  contracts         ActusContract[]
 }
 ```
 
 #### ActusContract
+
 ```prisma
 model ActusContract {
-  id           String    @id
+  id           String   @id
   uploadId     String
-  upload       Upload    @relation(fields: [uploadId], references: [id])
   mappingId    String
+  contractType String
+  payload      Json
+  createdAt    DateTime @default(now())
+  upload       Upload @relation(fields: [uploadId], references: [id])
   mapping      MappingConfig @relation(fields: [mappingId], references: [id])
-  contractType String    // "PAM"
-  payload      Json      // Full contract object
-  createdAt    DateTime  @default(now())
 }
 ```
 
 ### Relationships
 
-```
-Upload (1) ─── (Many) MappingConfig
-Upload (1) ─── (Many) ActusContract
-MappingConfig (1) ─── (Many) ActusContract
+```text
+Portfolio (1) -> (Many) Upload
+Upload (1) -> (Many) MappingConfig
+Upload (1) -> (Many) ActusContract
+MappingConfig (1) -> (Many) ActusContract
 ```
 
 ## API Design
 
 ### REST Endpoints
 
-#### POST /api/csv
-**Upload and parse CSV file**
+- `POST /api/csv` (multipart upload)
+- `GET /api/csv` (upload metadata)
+- `POST /api/mapping`
+- `GET /api/mapping`
+- `POST /api/validation`
+- `GET /api/portfolio`
+- `POST /api/portfolio`
+- `GET /api/portfolio/[portfolioId]`
+- `POST /api/export`
 
-Request:
-```json
-{
-  "filename": "contracts.csv",
-  "content": "contractRole,currency,...\nRPA,USD,..."
-}
-```
+### Export Response Characteristics
 
-Response:
-```json
-{
-  "uploadId": "uuid",
-  "columns": ["contractRole", "currency", ...],
-  "sampleRows": [{ "contractRole": "RPA", "currency": "USD" }]
-}
-```
-
-#### POST /api/mapping
-**Create field mapping configuration**
-
-Request:
-```json
-{
-  "uploadId": "uuid",
-  "contractType": "PAM",
-  "attributeMappings": {
-    "contractRole": "contractRole",
-    "currency": "currency",
-    "initialExchangeDate": "startDate",
-    ...
-  }
-}
-```
-
-Response:
-```json
-{
-  "mappingId": "uuid",
-  "mapping": { "contractRole": "contractRole", ... }
-}
-```
-
-#### POST /api/validation
-**Validate mapped data**
-
-Request:
-```json
-{
-  "uploadId": "uuid",
-  "mappingId": "uuid"
-}
-```
-
-Response Success:
-```json
-{
-  "validation": { "ok": true, "errors": [] }
-}
-```
-
-Response Error:
-```json
-{
-  "validation": {
-    "ok": false,
-    "errors": [
-      { "field": "currency", "message": "..." },
-      { "field": "initialExchangeDate", "message": "..." }
-    ]
-  }
-}
-```
-
-#### POST /api/export
-**Export ACTUS JSON contract**
-
-Request:
-```json
-{
-  "uploadId": "uuid",
-  "mappingId": "uuid",
-  "contractType": "PAM"
-}
-```
-
-Response Success:
-```json
-{
-  "contractId": "uuid",
-  "payload": {
-    "contractIdentifier": "PAM_RPA_...",
-    "contractType": "PAM",
-    "contractRole": "RPA",
-    ...
-  }
-}
-```
-
-Response Error (Validation):
-```json
-{
-  "error": "Validation errors",
-  "validation": {
-    "ok": false,
-    "errors": [...]
-  }
-}
-```
+- Portfolio metadata (`portfolioIdentifier`, `generatedAt`, `sourceUploads`)
+- `contracts[]` payload
+- `validationErrors[]` for skipped rows
+- `portfolioCashflowSummary[]`
+- `contractLineage[]` audit records
 
 ## Security Considerations
 
 ### Input Validation
 
-- ✓ CSV file size limits (10MB)
-- ✓ CSV parsing with error handling
-- ✓ No arbitrary code execution
-- ✓ All numeric input validated
-- ✓ Date format strict validation
+- Strict file presence/type handling on upload
+- Defensive parsing with explicit error returns
+- Contract-level and field-level validation before export
 
 ### Data Protection
 
-- ✓ Data stored in SQLite (local)
-- ✓ HTTPS capable (depends on deployment)
-- ✓ No sensitive data in logs
-- ✓ Database file restricted permissions
+- Server-side processing in Next.js route handlers
+- PostgreSQL persistence via Prisma
+- Structured error responses (no stack traces exposed to clients)
 
-### CORS & CSP
+### Injection Prevention
 
-- ✓ No CORS issues (same-origin only)
-- ✓ Content Security Policy headers
-- ✓ XSS protection via React escaping
-
-### SQL Injection Prevention
-
-- ✓ Using Prisma ORM (parameterized queries)
-- ✓ No raw SQL execution
-- ✓ Type-safe database access
+- Prisma ORM for parameterized DB access
+- Controlled JSON serialization boundaries
 
 ## Performance
 
 ### Optimizations
 
-1. **CSV Processing**
-   - Stream parsing for large files
-   - Sample extraction (only first row)
-   - Efficient string parsing
+1. Parse once, reuse persisted upload rows
+2. Mapping reuse via latest mapping retrieval
+3. Deterministic per-row export pipeline
+4. Aggregated cashflow summary generation in-memory per export response
 
-2. **Validation**
-   - Early termination on required field errors
-   - Cached validation rules
-   - Efficient regex patterns
+### Practical Notes
 
-3. **Database**
-   - Indexed primary keys
-   - Efficient relationships
-   - SQLite for local deployment
-
-4. **Frontend**
-   - Code splitting via Next.js
-   - CSS optimization
-   - Minimal dependencies
-
-### Benchmarks
-
-| Operation | Time | Notes |
-|-----------|------|-------|
-| Upload 1MB CSV | ~100ms | Includes parsing |
-| Mapping suggestion | ~10ms | Per row matching |
-| Validation (PAM) | ~20ms | Complete check |
-| Export/JSON generation | ~5ms | Normalization |
-| Full workflow (1 contract) | ~200ms | End-to-end |
+- Current validation endpoint checks representative row (sample-based preflight)
+- Export endpoint performs full-row pass and skips invalid rows instead of failing entire portfolio
 
 ## Scalability
 
-### Current Limits
+### Current Capabilities
 
-- Single CSV file: 10MB
-- Single database: SQLite
-- Single server instance
-- Memory: ~500MB typical
+- PostgreSQL-backed persistence
+- Portfolio grouping model for batch processing
+- API-driven workflow suitable for automation
 
 ### Scaling Strategies
 
-For production at scale:
-
-1. **Database**
-   - Migrate to PostgreSQL
-   - Add connection pooling
-   - Implement indexing strategy
-
-2. **API**
-   - Horizontal scaling (multiple instances)
-   - Load balancer
-   - API Gateway
-
-3. **Processing**
-   - Background job queue (Bull, RabbitMQ)
-   - Batch processing
-   - Async notifications
-
-4. **Storage**
-   - Cloud storage (S3, Azure Blob)
-   - File service separation
-   - Archive old contracts
+1. Add background jobs for very large exports
+2. Introduce authentication/authorization
+3. Add rate limiting and request quotas
+4. Introduce async export artifacts for long-running jobs
 
 ### Future Enhancements
 
-- Batch contract export
-- Webhook notifications
-- API key authentication
-- Rate limiting
-- Usage analytics
-- Multi-tenant support
-
-## Testing Strategy
-
-### Unit Tests
-
-- Normalization functions
-- Validation rules
-- Mapping suggestions
-
-### Integration Tests
-
-- CSV upload and parsing
-- Database operations
-- API endpoints
-
-### E2E Tests
-
-- Complete workflow
-- Error scenarios
-- Edge cases
-
-### Test Coverage
-
-Target: >80% code coverage
-
-## Monitoring & Logging
-
-### Metrics to Track
-
-- Upload count
-- CSV size distribution
-- Validation success rate
-- Error types
-- Processing times
-- API latency
-
-### Logging
-
-- API request/response
-- Validation errors
-- Database operations
-- System errors
+- Additional ACTUS contract types
+- Portfolio-level validation status snapshots
+- Export artifact storage and signed download links
+- Lineage export package (CSV/JSON) for audit handoff
 
 ---
 
-**Last Updated:** 2026-01-17  
-**Version:** 1.0.0
+**Last Updated:** 2026-03-14  
+**Version:** 1.1.0

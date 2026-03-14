@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient, Upload, MappingConfig, ActusContract } from "@prisma/client";
+import { Prisma, PrismaClient, Upload, MappingConfig, ActusContract, Portfolio } from "@prisma/client";
 import type { PamOptionalMappings } from "@/lib/actus/optionalAttributes";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
@@ -14,6 +14,19 @@ export type UploadRecord = Omit<Upload, "columns" | "sampleRows"> & {
   sampleRows: Record<string, string>[];
 };
 
+export type UploadSummaryRecord = Omit<Upload, "columns" | "sampleRows"> & {
+  rowCount: number;
+  latestMappingId: string | null;
+  mappingsCount: number;
+  contractsCount: number;
+};
+
+export type PortfolioWithUploadSummariesRecord = Portfolio & {
+  uploads: UploadSummaryRecord[];
+};
+
+export type PortfolioRecord = Portfolio;
+
 export type MappingRecord = Omit<MappingConfig, "attributeMappings" | "optionalMappings"> & {
   attributeMappings: Record<string, string>;
   optionalMappings: PamOptionalMappings;
@@ -23,9 +36,89 @@ export type ActusContractRecord = Omit<ActusContract, "payload"> & {
   payload: Record<string, unknown>;
 };
 
+export async function createPortfolio(params: {
+  id: string;
+  name: string;
+  description?: string;
+}): Promise<PortfolioRecord> {
+  return prisma.portfolio.create({
+    data: {
+      id: params.id,
+      name: params.name,
+      description: params.description?.trim() || null,
+    },
+  });
+}
+
+export async function getPortfolio(portfolioId: string): Promise<PortfolioRecord | null> {
+  return prisma.portfolio.findUnique({ where: { id: portfolioId } });
+}
+
+export async function getPortfolioWithUploads(portfolioId: string) {
+  // Single query - fetch portfolio and all upload summaries together
+  const portfolio = await prisma.portfolio.findUnique({
+    where: { id: portfolioId },
+    include: {
+      uploads: {
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          filename: true,
+          fileType: true,
+          portfolioId: true,
+          rowCount: true,
+          createdAt: true,
+          updatedAt: true,
+          mappings: {
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { id: true },
+          },
+          _count: {
+            select: {
+              mappings: true,
+              contracts: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!portfolio) {
+    return null;
+  }
+
+  const normalizedUploads: UploadSummaryRecord[] = portfolio.uploads.map((upload) => ({
+    id: upload.id,
+    filename: upload.filename,
+    fileType: upload.fileType,
+    portfolioId: upload.portfolioId,
+    rowCount: upload.rowCount,
+    createdAt: upload.createdAt,
+    updatedAt: upload.updatedAt,
+    latestMappingId: upload.mappings[0]?.id ?? null,
+    mappingsCount: upload._count.mappings,
+    contractsCount: upload._count.contracts,
+  }));
+
+  return {
+    ...portfolio,
+    uploads: normalizedUploads,
+  } as PortfolioWithUploadSummariesRecord;
+}
+
+export async function listPortfolios(): Promise<PortfolioRecord[]> {
+  return prisma.portfolio.findMany({
+    orderBy: { createdAt: "desc" },
+  });
+}
+
 export async function createUpload(params: {
   id: string;
   filename: string;
+  fileType?: string;
+  portfolioId?: string | null;
   columns: string[];
   sampleRows: Record<string, string>[];
 }): Promise<UploadRecord> {
@@ -33,8 +126,11 @@ export async function createUpload(params: {
     data: {
       id: params.id,
       filename: params.filename,
+      fileType: params.fileType ?? "csv",
+      portfolioId: params.portfolioId ?? null,
       columns: params.columns,
       sampleRows: params.sampleRows as Prisma.InputJsonValue,
+      rowCount: params.sampleRows.length,
     },
   });
   return created as UploadRecord;
@@ -43,6 +139,14 @@ export async function createUpload(params: {
 export async function getUpload(uploadId: string): Promise<UploadRecord | null> {
   const row = await prisma.upload.findUnique({ where: { id: uploadId } });
   return row as UploadRecord | null;
+}
+
+export async function getUploadsForPortfolio(portfolioId: string): Promise<UploadRecord[]> {
+  const rows = await prisma.upload.findMany({
+    where: { portfolioId },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows as UploadRecord[];
 }
 
 export async function createMapping(params: {
@@ -54,46 +158,20 @@ export async function createMapping(params: {
 }): Promise<MappingRecord> {
   const optionalMappings = params.optionalMappings ?? {};
 
-  try {
-    const created = await prisma.mappingConfig.create({
-      data: {
-        id: params.id,
-        uploadId: params.uploadId,
-        contractType: params.contractType,
-        attributeMappings: params.attributeMappings as Prisma.InputJsonValue,
-        optionalMappings: optionalMappings as Prisma.InputJsonValue,
-      },
-    });
-    return {
-      ...(created as MappingRecord),
-      optionalMappings: ((created as unknown as { optionalMappings?: PamOptionalMappings }).optionalMappings ?? {}),
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "";
+  const created = await prisma.mappingConfig.create({
+    data: {
+      id: params.id,
+      uploadId: params.uploadId,
+      contractType: params.contractType,
+      attributeMappings: params.attributeMappings as Prisma.InputJsonValue,
+      optionalMappings: optionalMappings as Prisma.InputJsonValue,
+    },
+  });
 
-    // Compatibility fallback for stale generated Prisma clients that do not yet know optionalMappings.
-    if (message.includes("Unknown arg `optionalMappings`")) {
-      await ensureOptionalMappingsColumn();
-
-      const created = await prisma.mappingConfig.create({
-        data: {
-          id: params.id,
-          uploadId: params.uploadId,
-          contractType: params.contractType,
-          attributeMappings: params.attributeMappings as Prisma.InputJsonValue,
-        },
-      });
-
-      await writeOptionalMappingsRaw(created.id, optionalMappings);
-
-      return {
-        ...(created as MappingRecord),
-        optionalMappings,
-      };
-    }
-
-    throw err;
-  }
+  return {
+    ...(created as MappingRecord),
+    optionalMappings: ((created as unknown as { optionalMappings?: PamOptionalMappings }).optionalMappings ?? {}),
+  };
 }
 
 export async function getMappingById(mappingId: string): Promise<MappingRecord | null> {
@@ -102,12 +180,9 @@ export async function getMappingById(mappingId: string): Promise<MappingRecord |
     return null;
   }
 
-  const rowOptional = (row as unknown as { optionalMappings?: PamOptionalMappings }).optionalMappings;
-  const optionalMappings = rowOptional ?? (await readOptionalMappingsRaw(mappingId));
-
   return {
     ...(row as MappingRecord),
-    optionalMappings,
+    optionalMappings: ((row as unknown as { optionalMappings?: PamOptionalMappings }).optionalMappings ?? {}),
   };
 }
 
@@ -120,50 +195,10 @@ export async function getLatestMappingForUpload(uploadId: string): Promise<Mappi
     return null;
   }
 
-  const rowOptional = (row as unknown as { optionalMappings?: PamOptionalMappings }).optionalMappings;
-  const optionalMappings = rowOptional ?? (await readOptionalMappingsRaw(row.id));
-
   return {
     ...(row as MappingRecord),
-    optionalMappings,
+    optionalMappings: ((row as unknown as { optionalMappings?: PamOptionalMappings }).optionalMappings ?? {}),
   };
-}
-
-async function ensureOptionalMappingsColumn(): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    `ALTER TABLE "MappingConfig" ADD COLUMN IF NOT EXISTS "optionalMappings" JSONB NOT NULL DEFAULT '{}'::jsonb;`
-  );
-}
-
-async function writeOptionalMappingsRaw(mappingId: string, optionalMappings: PamOptionalMappings): Promise<void> {
-  await ensureOptionalMappingsColumn();
-
-  await prisma.$executeRaw`
-    UPDATE "MappingConfig"
-    SET "optionalMappings" = ${JSON.stringify(optionalMappings)}::jsonb
-    WHERE "id" = ${mappingId}
-  `;
-}
-
-async function readOptionalMappingsRaw(mappingId: string): Promise<PamOptionalMappings> {
-  try {
-    await ensureOptionalMappingsColumn();
-
-    const rows = await prisma.$queryRaw<Array<{ optional_mappings: string }>>`
-      SELECT COALESCE("optionalMappings", '{}'::jsonb)::text AS optional_mappings
-      FROM "MappingConfig"
-      WHERE "id" = ${mappingId}
-      LIMIT 1
-    `;
-
-    if (!rows[0]?.optional_mappings) {
-      return {};
-    }
-
-    return JSON.parse(rows[0].optional_mappings) as PamOptionalMappings;
-  } catch {
-    return {};
-  }
 }
 
 export async function createActusContract(params: {
@@ -183,6 +218,32 @@ export async function createActusContract(params: {
     },
   });
   return created as ActusContractRecord;
+}
+
+export async function createActusContracts(params: Array<{
+  id: string;
+  uploadId: string;
+  mappingId: string;
+  contractType: string;
+  payload: Record<string, unknown>;
+  currency?: string | null;
+  notionalPrincipal?: number | null;
+}>): Promise<void> {
+  if (params.length === 0) {
+    return;
+  }
+
+  await prisma.actusContract.createMany({
+    data: params.map((entry) => ({
+      id: entry.id,
+      uploadId: entry.uploadId,
+      mappingId: entry.mappingId,
+      contractType: entry.contractType,
+      payload: entry.payload as Prisma.InputJsonValue,
+      currency: entry.currency ?? null,
+      notionalPrincipal: entry.notionalPrincipal ?? null,
+    })),
+  });
 }
 
 export async function getContract(contractId: string): Promise<ActusContractRecord | null> {

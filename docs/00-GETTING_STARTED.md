@@ -4,21 +4,24 @@ Welcome to ACTUS OnRamp! This guide will help you quickly understand and use the
 
 ## What is ACTUS OnRamp?
 
-ACTUS OnRamp is a web-based tool for transforming financial contract data from CSV format into ACTUS-compliant JSON. ACTUS (Algorithmic Contract Types Unified Standard) is an international standard for representing standardized financial contracts.
+ACTUS OnRamp is a web-based tool for transforming financial contract data from CSV/XLSX/JSON sources into ACTUS-compliant portfolio JSON. ACTUS (Algorithmic Contract Types Unified Standard) is an international standard for representing standardized financial contracts.
 
 **Key Features:**
-- 📤 Upload CSV files with contract data
+- 📤 Upload CSV, XLSX, or JSON files with contract data
+- 🏦 Organize uploads into portfolios for grouped processing
 - 🎯 Select contract type (currently supports PAM - Principal At Maturity)
 - 🔀 Map CSV columns to ACTUS attributes
 - ✓ Validate your data before export
 - 📥 Export ACTUS-compliant JSON for further processing
+- 🔎 Review data lineage (audit trail) for every generated contract
 
 ## 5-Step Workflow
 
 ACTUS OnRamp guides you through a structured workflow:
 
-### Step 1: Upload
-- Upload your CSV file containing contract data
+### Step 1: Portfolio + Upload
+- Choose individual mode or portfolio mode
+- Upload your source file containing contract data (CSV/XLSX/JSON)
 - Preview the first row to verify format
 - System automatically detects columns
 
@@ -46,7 +49,7 @@ ACTUS OnRamp guides you through a structured workflow:
 
 ## Quick Start (5 Minutes)
 
-### 1. Prepare Your CSV
+### 1. Prepare Your Source File
 
 Your CSV should have headers and data rows:
 
@@ -65,10 +68,11 @@ RPA,USD,2025-01-01,2028-01-01,1000000,0.06,P1Y,A_365
 
 Open your browser to: **http://localhost:3000**
 
-### 3. Upload Your CSV
+### 3. Set Up Portfolio and Upload
 
-1. Click the "Upload CSV" button
-2. Select your CSV file
+1. Click "Get Started"
+2. Choose individual or portfolio mode
+3. Select your source file
 3. Review the preview
 
 ### 4. Select Contract Type
@@ -91,6 +95,7 @@ Review validation report. If there are errors:
 
 - Click "Export"
 - Download JSON file
+- Optionally expand Data Lineage to inspect field-level traceability
 - Use the exported JSON with ACTUS Service
 
 ## Required Fields for PAM Contracts
@@ -206,5 +211,5 @@ For help or questions:
 
 ---
 
-**Last Updated:** 2026-01-17  
+**Last Updated:** 2026-03-14  
 **Version:** 1.0.0

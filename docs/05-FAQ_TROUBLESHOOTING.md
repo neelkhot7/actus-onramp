@@ -28,10 +28,10 @@ Frequently asked questions and solutions for common issues.
 Future versions will support SWAP, BOND, and other contract types.
 
 ### Q: Can I process multiple contracts at once?
-**A:** Yes, your CSV can contain multiple rows, each representing a contract. The system processes them sequentially.
+**A:** Yes. You can upload CSV/XLSX/JSON files containing multiple rows. In portfolio mode, you can attach multiple uploads to one portfolio and export them together.
 
 ### Q: Is my data secure?
-**A:** Data is stored locally in SQLite database. No external uploads or cloud storage. For production deployment, implement:
+**A:** Data is stored in PostgreSQL via Prisma. No external third-party file storage is used by default. For production deployment, implement:
 - HTTPS encryption
 - Database backups
 - Access controls
@@ -49,12 +49,12 @@ Future versions will support SWAP, BOND, and other contract types.
 
 ## Upload Issues
 
-### Q: "Invalid CSV format" error
-**A:** Your file is not a valid CSV. Check:
-- ✓ File extension is `.csv`
-- ✓ File is comma-separated (not semicolon or tab)
-- ✓ File opens correctly in Excel/Numbers
-- ✓ No invalid characters in headers
+### Q: "Could not parse uploaded file" error
+**A:** Your source file could not be parsed. Check:
+- ✓ File extension is `.csv`, `.xlsx`, or `.json`
+- ✓ Delimiters and headers are valid (for CSV)
+- ✓ Worksheet contains tabular data (for XLSX)
+- ✓ JSON is an array of objects or a supported wrapped structure
 
 **Example valid CSV:**
 ```csv
@@ -82,7 +82,7 @@ RPA,USD,2025-01-01,2028-01-01,1000000,0.06
 ### Q: "File too large" error
 **A:** File exceeds 10MB limit. For larger files:
 1. Split into multiple CSVs
-2. Process each separately
+2. Process each separately or attach them to a portfolio
 3. Contact admin to increase limit
 
 ### Q: File uploads but nothing appears
@@ -243,6 +243,17 @@ In the meantime:
 }
 ```
 
+### Q: Why were some rows skipped during export?
+**A:** Portfolio export is fault-tolerant. Invalid rows are listed under **Skipped Rows** with field-specific reasons, while valid rows are still exported.
+
+### Q: What is Data Lineage and where do I see it?
+**A:** Data lineage is the audit trail shown below generated JSON in the export page. Expand the section to see:
+- ACTUS field
+- Source column
+- Original source value
+
+This helps explain exactly where each contract attribute came from.
+
 ### Q: Can't download JSON
 **A:** Try:
 1. Check if pop-ups are blocked (browser settings)
@@ -376,5 +387,5 @@ When reporting an issue, include:
 
 ---
 
-**Last Updated:** 2026-01-17  
+**Last Updated:** 2026-03-14  
 **Version:** 1.0.0

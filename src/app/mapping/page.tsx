@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 // Skip static generation for this page since it uses query parameters
@@ -96,21 +97,14 @@ const contractOptions = [
 const previewTooltip =
   "Schema visible for education and planning. Validation/export intentionally disabled.";
 
-export default function MappingPage() {
-  const [uploadId, setUploadId] = useState<string | null>(null);
-  const [contractType, setContractType] = useState("PAM");
+function MappingPageContent() {
+  const searchParams = useSearchParams();
+  const uploadId = searchParams.get("uploadId");
+  const portfolioId = searchParams.get("portfolioId");
+  const [contractType, setContractType] = useState(searchParams.get("contractType") ?? "PAM");
 
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      setUploadId(params.get("uploadId"));
-      setContractType(params.get("contractType") ?? "PAM");
-    } catch (err) {
-      console.error("Failed to parse query params:", err);
-    }
-  }, []);
-
-  const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}`;
+  const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
+  const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}${portfolioSuffix}`;
 
   return (
     <div className="stack gap-md">
@@ -170,7 +164,7 @@ export default function MappingPage() {
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
-          <Link className="button secondary" href="/upload">
+          <Link className="button secondary" href={portfolioId ? `/upload?mode=portfolio&portfolioId=${portfolioId}` : "/upload"}>
             Previous
           </Link>
           {uploadId && (
@@ -181,5 +175,13 @@ export default function MappingPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function MappingPage() {
+  return (
+    <Suspense fallback={<div className="card">Loading mapping page...</div>}>
+      <MappingPageContent />
+    </Suspense>
   );
 }

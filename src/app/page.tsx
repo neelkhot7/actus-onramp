@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const steps = [
-  { step: 1, title: "Upload", text: "Load CSVs and capture headers" },
+  { step: 1, title: "Portfolio", text: "Choose portfolio workflow or single-file analysis" },
   { step: 2, title: "Contract Type", text: "Declare PAM vs previewed types" },
   { step: 3, title: "Mapping", text: "Bind columns to ACTUS attributes" },
   { step: 4, title: "Validation", text: "Check PAM completeness" },
@@ -15,7 +15,7 @@ export default function Home() {
         <div className="section-title">
           <div>
             <h1>ACTUS OnRamp</h1>
-            <p className="text-sm">Guided onboarding for ACTUS contract data. Transform raw CSV files into validated ACTUS contracts with transparency and auditability.</p>
+            <p className="text-sm">Portfolio-first onboarding for ACTUS contract data. <br /> Transform CSV, XLSX, or JSON batches into validated ACTUS portfolio exports with transparency and auditability.</p>
           </div>
           <div style={{ display: "flex", gap: "12px" }}>
             <Link className="button" href="/upload">
@@ -62,16 +62,16 @@ export default function Home() {
             <p className="text-sm">Map your CSV columns directly to ACTUS attributes with smart suggestions.</p>
           </div>
           <div>
+            <h4 style={{ fontSize: "14px", fontWeight: "600", marginBottom: "6px" }}>🏦 Portfolio Layer</h4>
+            <p className="text-sm">Group multiple contract batches into a portfolio dashboard with export-ready metadata.</p>
+          </div>
+          <div>
             <h4 style={{ fontSize: "14px", fontWeight: "600", marginBottom: "6px" }}>✓ Validation</h4>
             <p className="text-sm">Automatic validation for PAM required fields with clear error messages.</p>
           </div>
           <div>
             <h4 style={{ fontSize: "14px", fontWeight: "600", marginBottom: "6px" }}>📤 ACTUS Export</h4>
-            <p className="text-sm">Generate ACTUS-compliant JSON ready for the ACTUS Service.</p>
-          </div>
-          <div>
-            <h4 style={{ fontSize: "14px", fontWeight: "600", marginBottom: "6px" }}>💾 Persistence</h4>
-            <p className="text-sm">Resume uploads, mappings, and exports—no data loss between sessions.</p>
+            <p className="text-sm">Generate ACTUS-compliant portfolio JSON ready for the ACTUS Service.</p>
           </div>
         </div>
       </div>

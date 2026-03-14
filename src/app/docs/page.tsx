@@ -163,7 +163,7 @@ export default function DocsPage() {
     setSelectedDoc(docId);
 
     try {
-      const response = await fetch(`/api/docs/${docId}`, { cache: "no-store" });
+      const response = await fetch(`/api/docs/${docId}`);
       if (!response.ok) {
         setError(`Failed to load documentation: ${response.statusText}`);
         setContent("");

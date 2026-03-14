@@ -6,7 +6,7 @@ Complete step-by-step guide for using ACTUS OnRamp.
 
 1. [Before You Start](#before-you-start)
 2. [Step 1: Prepare Your Data](#step-1-prepare-your-data)
-3. [Step 2: Upload CSV](#step-2-upload-csv)
+3. [Step 2: Portfolio Setup & Upload](#step-2-portfolio-setup--upload)
 4. [Step 3: Select Contract Type](#step-3-select-contract-type)
 5. [Step 4: Map Fields](#step-4-map-fields)
 6. [Step 5: Validate Data](#step-5-validate-data)
@@ -19,14 +19,14 @@ Complete step-by-step guide for using ACTUS OnRamp.
 ### Requirements
 
 - Web browser (Chrome, Firefox, Safari, Edge)
-- CSV file with contract data
+- CSV, XLSX, or JSON file with contract data
 - Understanding of ACTUS contract attributes
 - Valid ISO 4217 currency codes
 - ACTUS role codes
 
 ### What You'll Need
 
-- **CSV File**: Contract data in comma-separated format
+- **Source File**: Contract data in CSV/XLSX/JSON format
 - **Contract Details**: Role, currency, dates, amounts, rates
 - **ACTUS Knowledge**: Basic understanding of contract structure (see [Data Format Guide](04-DATA_FORMAT_GUIDE.md))
 
@@ -90,16 +90,18 @@ RPL,EUR,2025-02-15,2028-02-15,500000,4.5%,A_360,P6M
 RPA,GBP,15/02/2025,15/02/2028,750000,0.05,30_360,Quarterly
 ```
 
-## Step 2: Upload CSV
+## Step 2: Portfolio Setup & Upload
 
 ### Uploading Your File
 
 1. **Open ACTUS OnRamp**: http://localhost:3000
-2. **Click "Upload CSV"** button on the home page
-3. **Select your CSV file** from your computer
+2. **Choose workflow mode**:
+   - Individual upload
+   - Portfolio upload (create/select portfolio)
+3. **Select your file** from your computer (`.csv`, `.xlsx`, `.json`)
 4. **Wait for upload** - system will:
    - Read the file
-   - Parse headers
+   - Parse rows and detect columns
    - Extract first row
    - Display preview
 
@@ -107,6 +109,7 @@ RPA,GBP,15/02/2025,15/02/2028,750000,0.05,30_360,Quarterly
 
 After upload, you'll see:
 - **File name**: Your uploaded CSV file
+- **File type**: csv / xlsx / json
 - **Columns detected**: List of column headers found
 - **Sample data**: First row from your CSV
 - **Next button**: Continue to contract type selection
@@ -114,15 +117,15 @@ After upload, you'll see:
 ### Validation
 
 System automatically checks:
-- ✓ File is valid CSV format
+- ✓ File is valid CSV/XLSX/JSON format
 - ✓ File has headers
 - ✓ File has at least one data row
 - ✓ Columns are not empty
 
 ### Errors During Upload
 
-**"Invalid CSV format"**
-- Ensure file is properly formatted CSV
+**"Could not parse uploaded file"**
+- Ensure file is properly formatted CSV/XLSX/JSON
 - Use comma as delimiter
 - Ensure headers and data rows are present
 
@@ -304,25 +307,33 @@ If validation fails:
    - Converts numbers to proper types
    - Generates contract identifier
    - Creates ACTUS JSON
-3. **View generated JSON**
+3. **View generated portfolio JSON**
 4. **Download or copy**
 
 ### Generated JSON
 
-Your export includes:
+Your export includes portfolio metadata plus generated contracts:
 
 ```json
 {
-  "contractIdentifier": "PAM_RPA_1705520400000",
-  "contractType": "PAM",
-  "contractRole": "RPA",
-  "currency": "USD",
-  "initialExchangeDate": "2025-01-01",
-  "maturityDate": "2028-01-01",
-  "notionalPrincipal": 1000000,
-  "nominalInterestRate": 0.06,
-  "dayCountConvention": "A_365",
-  "cycleOfInterestPayment": "P1Y"
+   "portfolioIdentifier": "PORT_EXAMPLE_BOOK",
+   "generatedBy": "actus-onramp",
+   "generatedAt": "2026-03-14T12:00:00.000Z",
+   "exportMode": "simple",
+   "contracts": [
+      {
+         "contractIdentifier": "PAM_RPA_ab12cd34_1773490789382_1",
+         "contractType": "PAM",
+         "contractRole": "RPA",
+         "currency": "USD",
+         "initialExchangeDate": "2025-01-01",
+         "maturityDate": "2028-01-01",
+         "notionalPrincipal": 1000000,
+         "nominalInterestRate": 0.06,
+         "dayCountConvention": "A_365",
+         "cycleOfInterestPayment": "P1Y"
+      }
+   ]
 }
 ```
 
@@ -330,28 +341,34 @@ Your export includes:
 
 | Field | Description | Format |
 |-------|-------------|--------|
-| contractIdentifier | Unique contract ID | PAM_\<role>_\<timestamp> |
-| contractType | Contract type | PAM |
-| contractRole | Your role | ACTUS code |
-| currency | Currency | ISO 4217 code |
-| initialExchangeDate | Start date | YYYY-MM-DD |
-| maturityDate | End date | YYYY-MM-DD |
-| notionalPrincipal | Principal | Number (not string) |
-| nominalInterestRate | Interest rate | Decimal 0-1 |
-| dayCountConvention | Day count method | ACTUS code |
-| cycleOfInterestPayment | Payment cycle | ISO 8601 period |
+| portfolioIdentifier | Portfolio identifier | PORT_* |
+| generatedBy | Generator metadata | actus-onramp |
+| generatedAt | Generation timestamp | ISO 8601 datetime |
+| exportMode | Export formatter | simple or actus-native |
+| contracts[] | Contract list | ACTUS-compatible objects |
 
 ### Download Options
 
 **1. Download JSON File**
 - Button: "📥 Download JSON"
 - Action: Browser downloads file to your computer
-- Filename: `<contractIdentifier>.json`
+- Filename: editable in the UI before download
 
 **2. Copy to Clipboard**
 - Button: "📋 Copy to Clipboard"
 - Action: JSON copied, ready to paste
 - Use: Paste directly into applications
+
+### Data Lineage (Audit Trail)
+
+The export page includes an **ACTUS Contract Audit Trail (Data Lineage)** container under the generated JSON.
+
+- Collapsed by default (expand when needed)
+- Shows ACTUS Field → CSV Column → Source Value
+- Includes source filename and row index per contract
+- Uses a two-column card layout for easier scanning
+
+This provides deterministic traceability for audit and regulatory review.
 
 ### Using Exported JSON
 
@@ -431,5 +448,5 @@ See [FAQ & Troubleshooting](05-FAQ_TROUBLESHOOTING.md) for detailed troubleshoot
 
 ---
 
-**Last Updated:** 2026-01-17  
+**Last Updated:** 2026-03-14  
 **Version:** 1.0.0
