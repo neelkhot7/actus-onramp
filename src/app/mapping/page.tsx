@@ -101,10 +101,12 @@ function MappingPageContent() {
   const searchParams = useSearchParams();
   const uploadId = searchParams.get("uploadId");
   const portfolioId = searchParams.get("portfolioId");
+  const queue = searchParams.get("queue");
   const [contractType, setContractType] = useState(searchParams.get("contractType") ?? "PAM");
 
   const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
-  const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}${portfolioSuffix}`;
+  const queueSuffix = queue ? `&queue=${encodeURIComponent(queue)}` : "";
+  const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`;
 
   return (
     <div className="stack gap-md">

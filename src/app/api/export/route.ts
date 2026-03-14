@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { PamAttributeKey, mapRowToPamAttributes, normalizePamAttributes, pamRequiredAttributes } from "@/lib/actus/pam";
-import { mapOptionalPamAttributes, normalizeOptionalPamAttributes } from "@/lib/actus/optionalAttributes";
+import {
+  PamAttributeKey,
+  mapRowToPamAttributes,
+  normalizeInterestCycle,
+  normalizePamAttributes,
+  pamRequiredAttributes,
+} from "@/lib/actus/pam";
+import {
+  DEFAULT_CALENDAR,
+  mapOptionalPamAttributes,
+  normalizeOptionalPamAttributes,
+} from "@/lib/actus/optionalAttributes";
 import { ValidationIssue, validatePam, validatePamForActusNative, validatePamOptionalAttributes } from "@/lib/validation";
 import { exportPamContract, ExportMode } from "@/lib/actus/export";
 import { buildPortfolioCashflowSummary } from "@/lib/portfolioCashflows";
@@ -49,6 +59,7 @@ export async function POST(req: NextRequest) {
   const contractLineage: ContractLineageRecord[] = [];
   const cashflowContracts: CashflowSummaryInput[] = [];
   const validationErrors: PortfolioValidationError[] = [];
+  const defaultedRows: DefaultedValueRecord[] = [];
 
   let portfolioIdentifier = "";
   let resolvedPortfolioId: string | null = null;
@@ -93,6 +104,7 @@ export async function POST(req: NextRequest) {
             contractLineage: [],
             cashflowContracts: [],
             validationErrors: [skippedUploadError],
+            defaultedRows: [],
           };
         }
 
@@ -105,6 +117,7 @@ export async function POST(req: NextRequest) {
       contractLineage.push(...result.contractLineage);
       cashflowContracts.push(...result.cashflowContracts);
       validationErrors.push(...result.validationErrors);
+      defaultedRows.push(...result.defaultedRows);
     });
   } else {
     const upload = await getUpload(uploadId);
@@ -127,6 +140,7 @@ export async function POST(req: NextRequest) {
     contractLineage.push(...result.contractLineage);
     cashflowContracts.push(...result.cashflowContracts);
     validationErrors.push(...result.validationErrors);
+    defaultedRows.push(...result.defaultedRows);
   }
 
   const portfolioCashflowSummary = buildPortfolioCashflowSummary(cashflowContracts);
@@ -142,6 +156,7 @@ export async function POST(req: NextRequest) {
     contracts,
     contractLineage,
     portfolioCashflowSummary,
+    defaultedRows,
     exportMode,
     message:
       exportMode === "actus-native"
@@ -184,6 +199,16 @@ type ContractLineageRecord = {
   fields: LineageField[];
 };
 
+type DefaultedValueRecord = {
+  rowIndex: number;
+  contractIdentifier: string;
+  uploadId: string;
+  filename: string;
+  field: string;
+  defaultedTo: string;
+  sourceValue: string;
+};
+
 function buildPortfolioContractIdentifier(
   contractType: string,
   contractRole: string,
@@ -204,11 +229,13 @@ async function exportMappedUpload(
   contractLineage: ContractLineageRecord[];
   cashflowContracts: CashflowSummaryInput[];
   validationErrors: PortfolioValidationError[];
+  defaultedRows: DefaultedValueRecord[];
 }> {
   const contracts: Record<string, unknown>[] = [];
   const contractLineage: ContractLineageRecord[] = [];
   const cashflowContracts: CashflowSummaryInput[] = [];
   const validationErrors: PortfolioValidationError[] = [];
+  const defaultedRows: DefaultedValueRecord[] = [];
   const contractsToPersist: Array<{
     id: string;
     uploadId: string;
@@ -219,6 +246,7 @@ async function exportMappedUpload(
     notionalPrincipal?: number | null;
   }> = [];
   const rows = upload.sampleRows ?? [];
+  const cycleColumnName = mapping.attributeMappings?.cycleOfInterestPayment;
 
   for (const [index, row] of rows.entries()) {
     const mapped = mapRowToPamAttributes(row, mapping.attributeMappings);
@@ -241,6 +269,22 @@ async function exportMappedUpload(
       ? validatePamForActusNative(normalized)
       : validatePam(normalized);
     const optionalWarnings = validatePamOptionalAttributes(normalizedOptional);
+
+    const normalizedCurrency = (normalized.currency ?? "").trim().toUpperCase();
+    const normalizedSettlementCurrency = (normalizedOptional.settlementCurrency ?? "").trim().toUpperCase();
+    if (normalizedCurrency && normalizedSettlementCurrency && normalizedCurrency !== normalizedSettlementCurrency) {
+      optionalWarnings.push({
+        field: "settlementCurrency",
+        message:
+          `currency (${normalizedCurrency}) and settlementCurrency (${normalizedSettlementCurrency}) differ. ` +
+          "This is valid, but typically requires FX contract handling.",
+      });
+    }
+
+    const cycleSourceValue = cycleColumnName ? String(row[cycleColumnName] ?? "") : "";
+    const cycleWasDefaulted = !normalizeInterestCycle(cycleSourceValue);
+    const calendarSourceValue = (mappedOptional.calendar ?? "").toString().trim();
+    const calendarWasDefaulted = !calendarSourceValue;
 
     if (issues.length > 0) {
       validationErrors.push({
@@ -303,6 +347,30 @@ async function exportMappedUpload(
         nominalInterestRate: normalized.nominalInterestRate ?? "",
         cycleOfInterestPayment: normalized.cycleOfInterestPayment ?? "P1Y",
       });
+
+      if (cycleWasDefaulted) {
+        defaultedRows.push({
+          rowIndex: index + 1,
+          contractIdentifier,
+          uploadId: upload.id,
+          filename: upload.filename,
+          field: "cycleOfInterestPayment",
+          defaultedTo: "P1Y",
+          sourceValue: cycleSourceValue,
+        });
+      }
+
+      if (calendarWasDefaulted) {
+        defaultedRows.push({
+          rowIndex: index + 1,
+          contractIdentifier,
+          uploadId: upload.id,
+          filename: upload.filename,
+          field: "calendar",
+          defaultedTo: DEFAULT_CALENDAR,
+          sourceValue: calendarSourceValue,
+        });
+      }
     } catch (err) {
       validationErrors.push({
         rowIndex: index + 1,
@@ -325,6 +393,7 @@ async function exportMappedUpload(
     contractLineage,
     cashflowContracts,
     validationErrors,
+    defaultedRows,
   };
 }
 

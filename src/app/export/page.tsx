@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 import type { ExportMode } from "@/lib/actus/export";
+import WorkflowProgress from "@/components/WorkflowProgress";
 
 // Skip static generation for this page since it uses query parameters
 export const dynamic = "force-dynamic";
@@ -17,11 +18,22 @@ type ExportResponse = {
   sourceUploads?: number;
   contractsGenerated: number;
   validationErrors: PortfolioValidationError[];
+  defaultedRows?: DefaultedValueRecord[];
   contracts: Record<string, unknown>[];
   contractLineage?: ContractLineageRecord[];
   portfolioCashflowSummary: PortfolioCashflowSummaryRow[];
   exportMode?: ExportMode;
   message?: string;
+};
+
+type DefaultedValueRecord = {
+  rowIndex: number;
+  contractIdentifier: string;
+  uploadId: string;
+  filename: string;
+  field: string;
+  defaultedTo: string;
+  sourceValue: string;
 };
 
 type ContractLineageRecord = {
@@ -71,12 +83,16 @@ function ExportPageContent() {
   const [exportResult, setExportResult] = useState<ExportResponse | null>(null);
   const [validationResult, setValidationResult] = useState<ValidationResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportStatus, setExportStatus] = useState("Preparing export...");
   const [error, setError] = useState<string | null>(null);
   const [downloadFileName, setDownloadFileName] = useState("");
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [isCashflowExpanded, setIsCashflowExpanded] = useState(false);
   const [isNativeVerificationExpanded, setIsNativeVerificationExpanded] = useState(false);
   const [isLineageExpanded, setIsLineageExpanded] = useState(false);
+  const [isSkippedRowsExpanded, setIsSkippedRowsExpanded] = useState(false);
+  const [isDefaultedValuesExpanded, setIsDefaultedValuesExpanded] = useState(false);
   const [selectedLineageContractId, setSelectedLineageContractId] = useState<string>("");
 
   const isPreviewOnly = contractType !== "PAM";
@@ -113,10 +129,14 @@ function ExportPageContent() {
       return;
     }
     setLoading(true);
+    setExportProgress(15);
+    setExportStatus("Submitting export request...");
     setError(null);
     setExportResult(null);
     setValidationResult(null);
     setIsLineageExpanded(false);
+    setIsSkippedRowsExpanded(false);
+    setIsDefaultedValuesExpanded(false);
     setSelectedLineageContractId("");
 
     const primary = await postExport(exportMode);
@@ -129,8 +149,12 @@ function ExportPageContent() {
       return;
     }
 
+    setExportProgress(85);
+    setExportStatus("Building final JSON payload...");
     setExportResult(primary.data);
     setDownloadFileName(buildPortfolioFileName(primary.data.portfolioIdentifier, primary.data.exportMode));
+    setExportProgress(100);
+    setExportStatus("Export complete.");
     setLoading(false);
   };
 
@@ -203,6 +227,14 @@ function ExportPageContent() {
               {isPreviewOnly ? "Export Disabled (Preview Only)" : loading ? "Generating ACTUS JSON..." : "Generate JSON"}
             </button>
           </div>
+          {loading && (
+            <WorkflowProgress
+              activeStage="json"
+              busy
+              percent={exportProgress}
+              message={exportStatus}
+            />
+          )}
         </div>
         {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
@@ -302,41 +334,98 @@ function ExportPageContent() {
 
       {exportResult && exportResult.validationErrors.length > 0 && (
         <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
-          <h3 style={{ color: "var(--warning)", margin: 0 }}>Skipped Rows</h3>
+          <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+            <h3 style={{ color: "var(--warning)", margin: 0 }}>Skipped Rows ({exportResult.validationErrors.length})</h3>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => setIsSkippedRowsExpanded((prev) => !prev)}
+            >
+              {isSkippedRowsExpanded ? "Collapse" : "Expand"}
+            </button>
+          </div>
           <p className="text-sm" style={{ margin: 0 }}>
             Invalid rows were skipped and did not block generation of valid contracts.
           </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {exportResult.validationErrors.map((validationError) => (
-              <div
-                key={`${validationError.rowIndex}-${validationError.contractIdentifier}`}
-                style={{
-                  padding: "12px",
-                  background: "rgba(234, 88, 12, 0.08)",
-                  border: "1px solid rgba(234, 88, 12, 0.25)",
-                  borderRadius: "8px",
-                  fontSize: "14px",
-                }}
-              >
-                <strong>Row {validationError.rowIndex}</strong>
-                <div style={{ marginTop: "4px", color: "var(--muted)" }}>
-                  {validationError.contractIdentifier}
-                </div>
-                {validationError.filename && (
+          {isSkippedRowsExpanded && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {exportResult.validationErrors.map((validationError) => (
+                <div
+                  key={`${validationError.rowIndex}-${validationError.contractIdentifier}`}
+                  style={{
+                    padding: "12px",
+                    background: "rgba(234, 88, 12, 0.08)",
+                    border: "1px solid rgba(234, 88, 12, 0.25)",
+                    borderRadius: "8px",
+                    fontSize: "14px",
+                  }}
+                >
+                  <strong>Row {validationError.rowIndex}</strong>
                   <div style={{ marginTop: "4px", color: "var(--muted)" }}>
-                    Source: {validationError.filename}
+                    {validationError.contractIdentifier}
                   </div>
-                )}
-                <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                  {validationError.errors.map((err, index) => (
-                    <div key={`${validationError.rowIndex}-${err.field}-${index}`}>
-                      <strong>{err.field}:</strong> {err.message}
+                  {validationError.filename && (
+                    <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                      Source: {validationError.filename}
                     </div>
-                  ))}
+                  )}
+                  <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {validationError.errors.map((err, index) => (
+                      <div key={`${validationError.rowIndex}-${err.field}-${index}`}>
+                        <strong>{err.field}:</strong> {err.message}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {exportResult && (exportResult.defaultedRows?.length ?? 0) > 0 && (
+        <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+          <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+            <h3 style={{ color: "var(--warning)", margin: 0 }}>Defaulted Values ({exportResult.defaultedRows?.length ?? 0})</h3>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => setIsDefaultedValuesExpanded((prev) => !prev)}
+            >
+              {isDefaultedValuesExpanded ? "Collapse" : "Expand"}
+            </button>
           </div>
+          <p className="text-sm" style={{ margin: 0 }}>
+            Some rows used safe defaults during export.
+          </p>
+          {isDefaultedValuesExpanded && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {exportResult.defaultedRows?.map((entry, index) => (
+                <div
+                  key={`${entry.uploadId}-${entry.rowIndex}-${entry.field}-${index}`}
+                  style={{
+                    padding: "12px",
+                    background: "rgba(234, 88, 12, 0.08)",
+                    border: "1px solid rgba(234, 88, 12, 0.25)",
+                    borderRadius: "8px",
+                    fontSize: "14px",
+                  }}
+                >
+                  <strong>Row {entry.rowIndex}</strong>
+                  <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                    {entry.contractIdentifier}
+                  </div>
+                  <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                    Source: {entry.filename}
+                  </div>
+                  <div style={{ marginTop: "8px" }}>
+                    <strong>{entry.field}:</strong> defaulted to {entry.defaultedTo}
+                    {entry.sourceValue ? ` (source value: ${entry.sourceValue})` : " (source empty/unrecognized)"}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

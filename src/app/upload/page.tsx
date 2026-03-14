@@ -2,14 +2,25 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import WorkflowProgress from "@/components/WorkflowProgress";
 
 type UploadResponse = {
   uploadId: string;
   portfolioId?: string | null;
   fileType: string;
+  filename?: string;
   columns: string[];
   sampleRows: Record<string, string>[];
   totalRows: number;
+  uploads?: Array<{
+    uploadId: string;
+    fileType: string;
+    filename: string;
+    columns: string[];
+    sampleRows: Record<string, string>[];
+    totalRows: number;
+  }>;
+  totalFiles?: number;
 };
 
 type PortfolioSummary = {
@@ -57,13 +68,15 @@ function getInitialUploadContext(): {
 export default function UploadPage() {
   const initialContext = getInitialUploadContext();
   const [mode, setMode] = useState<"individual" | "portfolio">(initialContext.mode);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [portfolios, setPortfolios] = useState<PortfolioSummary[]>([]);
   const [selectedPortfolioId, setSelectedPortfolioId] = useState<string>(initialContext.portfolioId);
   const [portfolioMode, setPortfolioMode] = useState<"new" | "existing">(initialContext.portfolioMode);
   const [portfolioName, setPortfolioName] = useState("");
   const [portfolioDescription, setPortfolioDescription] = useState("");
   const [loading, setLoading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState("Preparing upload...");
   const [result, setResult] = useState<UploadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,18 +96,26 @@ export default function UploadPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!file) return;
+    if (files.length === 0) return;
     setLoading(true);
+    setUploadProgress(5);
+    setUploadStatus("Preparing upload...");
     setError(null);
     setResult(null);
 
     const body = new FormData();
-    body.append("file", file);
+    if (mode === "portfolio") {
+      files.forEach((file) => body.append("files", file));
+    } else {
+      body.append("file", files[0]);
+    }
 
     if (mode === "portfolio") {
       let portfolioId = selectedPortfolioId;
 
       if (portfolioMode === "new") {
+        setUploadProgress(12);
+        setUploadStatus("Creating portfolio...");
         const createPortfolioRes = await fetch("/api/portfolio", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -126,22 +147,36 @@ export default function UploadPage() {
       body.append("portfolioId", portfolioId);
     }
 
-    const res = await fetch("/api/csv", {
-      method: "POST",
-      body,
-    });
-
-    if (!res.ok) {
-      const failure = await res.json().catch(() => null);
+    try {
+      setUploadProgress((prev) => Math.max(prev, 20));
+      setUploadStatus("Uploading files...");
+      const data = await uploadWithLiveProgress(body, setUploadProgress, setUploadStatus);
+      setUploadProgress(100);
+      setUploadStatus("Preview ready.");
+      setResult(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed. Please confirm the file is well-formed.");
+    } finally {
       setLoading(false);
-      setError(failure?.error ?? "Upload failed. Please confirm the file is well-formed.");
-      return;
     }
-
-    const data = (await res.json()) as UploadResponse;
-    setResult(data);
-    setLoading(false);
   };
+
+  const resolvedUploads = result
+    ? result.uploads && result.uploads.length > 0
+      ? result.uploads
+      : [{
+          uploadId: result.uploadId,
+          fileType: result.fileType,
+          filename: result.filename ?? "Uploaded file",
+          columns: result.columns,
+          sampleRows: result.sampleRows,
+          totalRows: result.totalRows,
+        }]
+    : [];
+
+  const primaryUpload = resolvedUploads[0];
+  const uploadQueue = resolvedUploads.map((upload) => upload.uploadId).join(",");
+  const queueSuffix = uploadQueue ? `&queue=${encodeURIComponent(uploadQueue)}` : "";
 
   return (
     <div className="stack gap-md">
@@ -266,15 +301,35 @@ export default function UploadPage() {
             <input
               id="csv-file"
               type="file"
+              multiple={mode === "portfolio"}
               accept=".csv,.xlsx,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const selected = Array.from(e.target.files ?? []);
+                setFiles(mode === "portfolio" ? selected : selected.slice(0, 1));
+              }}
               style={{ padding: "16px", borderRadius: "10px", border: "2px dashed var(--border)", cursor: "pointer" }}
             />
-            {file && <p className="text-sm" style={{ marginTop: "6px", color: "var(--success)" }}>✓ Selected: {file.name}</p>}
+            {files.length > 0 && (
+              <p className="text-sm" style={{ marginTop: "6px", color: "var(--success)" }}>
+                ✓ Selected {files.length} file{files.length === 1 ? "" : "s"}: {files.map((file) => file.name).join(", ")}
+              </p>
+            )}
           </div>
-          <button className="button" type="submit" disabled={!file || loading} style={{ width: "100%" }}>
-            {loading ? "Parsing File..." : mode === "portfolio" ? "Create Portfolio & Upload" : "Upload & Preview"}
+          <button className="button" type="submit" disabled={files.length === 0 || loading} style={{ width: "100%" }}>
+            {loading
+              ? "Parsing File(s)..."
+              : mode === "portfolio"
+                ? `Create Portfolio & Upload ${files.length || ""} File${files.length === 1 ? "" : "s"}`.trim()
+                : "Upload & Preview"}
           </button>
+          {loading && (
+            <WorkflowProgress
+              activeStage="upload"
+              busy
+              percent={uploadProgress}
+              message={uploadStatus}
+            />
+          )}
         </form>
         {error && <p className="text-error" style={{ fontWeight: "600", marginTop: "12px" }}>⚠️ {error}</p>}
       </div>
@@ -283,26 +338,65 @@ export default function UploadPage() {
         <div className="card stack gap-md">
           <div>
             <h3>Data Preview</h3>
-            <p className="text-sm">{result.columns.length} columns · {result.totalRows} rows · {result.fileType.toUpperCase()} source</p>
+            <p className="text-sm">
+              {resolvedUploads.length} upload batch{resolvedUploads.length === 1 ? "" : "es"} accepted
+              {primaryUpload ? ` · ${primaryUpload.columns.length} columns in first file` : ""}
+            </p>
             {result.portfolioId && (
               <p className="text-sm" style={{ marginTop: "6px" }}>
                 Attached to portfolio. You can keep uploading more batches into the same dashboard later.
               </p>
             )}
           </div>
+
+          {mode === "portfolio" && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Type</th>
+                    <th>Rows</th>
+                    <th>Columns</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resolvedUploads.map((upload) => (
+                    <tr key={upload.uploadId}>
+                      <td>{upload.filename}</td>
+                      <td>{upload.fileType.toUpperCase()}</td>
+                      <td>{upload.totalRows}</td>
+                      <td>{upload.columns.length}</td>
+                      <td>
+                        <Link
+                          className="button secondary"
+                          href={`/mapping?uploadId=${upload.uploadId}${result.portfolioId ? `&portfolioId=${result.portfolioId}` : ""}${queueSuffix}`}
+                        >
+                          Map This File
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {primaryUpload && (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  {result.columns.map((col) => (
+                  {primaryUpload.columns.map((col) => (
                     <th key={col}>{col}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {result.sampleRows.map((row, idx) => (
+                {primaryUpload.sampleRows.map((row, idx) => (
                   <tr key={idx}>
-                    {result.columns.map((col) => (
+                    {primaryUpload.columns.map((col) => (
                       <td key={col}>{row[col]}</td>
                     ))}
                   </tr>
@@ -310,9 +404,10 @@ export default function UploadPage() {
               </tbody>
             </table>
           </div>
+          )}
           <div style={{ display: "flex", gap: "12px", justifyContent: "space-between" }}>
             <Link className="button secondary" href="/upload">
-              Choose Different File
+              Choose Different File(s)
             </Link>
             <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "flex-end" }}>
               {result.portfolioId && (
@@ -320,13 +415,82 @@ export default function UploadPage() {
                   View Portfolio
                 </Link>
               )}
-              <Link className="button" href={`/mapping?uploadId=${result.uploadId}${result.portfolioId ? `&portfolioId=${result.portfolioId}` : ""}`}>
-              Continue to Select Contract Types →
-              </Link>
+              {primaryUpload && (
+                <Link
+                  className="button"
+                  href={`/mapping?uploadId=${primaryUpload.uploadId}${result.portfolioId ? `&portfolioId=${result.portfolioId}` : ""}${queueSuffix}`}
+                >
+                  {mode === "portfolio" ? "Continue with First File →" : "Continue to Mapping"}
+                </Link>
+              )}
             </div>
           </div>
         </div>
       )}
     </div>
   );
+}
+
+function uploadWithLiveProgress(
+  formData: FormData,
+  setProgress: (value: number) => void,
+  setStatus: (value: string) => void
+): Promise<UploadResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/csv");
+
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable) {
+        return;
+      }
+
+      // Reserve the final 10% for server-side parsing and preview generation.
+      const uploadPercent = Math.round((event.loaded / event.total) * 90);
+      setProgress(Math.max(20, uploadPercent));
+      setStatus("Uploading files...");
+    };
+
+    xhr.onload = () => {
+      setProgress(95);
+      setStatus("Parsing and generating preview...");
+
+      const payload = safeParseJson(xhr.responseText);
+      const errorMessage = extractErrorMessage(payload);
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload as UploadResponse);
+        return;
+      }
+
+      reject(new Error(errorMessage ?? "Upload failed. Please confirm the file is well-formed."));
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("Network error during upload."));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+function safeParseJson(raw: string | null | undefined): unknown {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function extractErrorMessage(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const maybeError = (payload as { error?: unknown }).error;
+  return typeof maybeError === "string" ? maybeError : null;
 }

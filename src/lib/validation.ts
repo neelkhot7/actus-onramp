@@ -27,6 +27,12 @@ function isValidDate(value: string): boolean {
   return isoDateRegex.test(trimmed) || isoTimestampRegex.test(trimmed);
 }
 
+function parseDateToMillis(value: string): number | null {
+  if (!isValidDate(value)) return null;
+  const parsed = Date.parse(value.trim());
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 function isValidTimestamp(value: string): boolean {
   if (!value) return false;
   return isoTimestampRegex.test(value.trim());
@@ -90,6 +96,17 @@ export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>
     const cleaned = cleanNumeric(attributes.notionalPrincipal);
     if (!isNumber(cleaned)) {
       errors.push({ field: "notionalPrincipal", message: "notionalPrincipal must be numeric." });
+    }
+  }
+
+  if (attributes.initialExchangeDate && attributes.maturityDate) {
+    const initialMs = parseDateToMillis(attributes.initialExchangeDate);
+    const maturityMs = parseDateToMillis(attributes.maturityDate);
+    if (initialMs !== null && maturityMs !== null && initialMs > maturityMs) {
+      errors.push({
+        field: "maturityDate",
+        message: "maturityDate must be on or after initialExchangeDate.",
+      });
     }
   }
 
