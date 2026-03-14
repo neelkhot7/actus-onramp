@@ -2,19 +2,20 @@
 
 ## Overview
 
-ACTUS OnRamp now supports **ACTUS Native Export Mode**, a production-ready format that aligns 100% with the official ACTUS GitHub test suite and ACTUS Service specifications.
+ACTUS OnRamp supports ACTUS Native Export Mode, a production-ready format designed for ACTUS service compatibility.
 
 This document explains:
 - How to use ACTUS Native mode
-- Why it matters
-- How it differs from Simple export
-- Implementation details for developers
+- How it differs from Simple mode
+- Enum/date/number conversion behavior
+- Portfolio export + lineage behavior
 
 ## Quick Start
 
 ### Exporting in ACTUS Native Mode
 
-**Via API:**
+**Single upload:**
+
 ```bash
 curl -X POST http://localhost:3000/api/export \
   -H "Content-Type: application/json" \
@@ -25,370 +26,172 @@ curl -X POST http://localhost:3000/api/export \
   }'
 ```
 
-**Response:**
+**Portfolio export:**
+
+```bash
+curl -X POST http://localhost:3000/api/export \
+  -H "Content-Type: application/json" \
+  -d '{
+    "portfolioId": "portfolio-uuid",
+    "mode": "actus-native"
+  }'
+```
+
+**Response shape (abbreviated):**
+
 ```json
 {
-  "contractId": "contract-uuid",
-  "exportMode": "actus-native",
-  "payload": {
-    "contractIdentifier": "PAM_RPA_1705425600000",
-    "contractType": "PAM",
-    "contractRole": "RPA",
-    "currency": "USD",
-    "initialExchangeDate": "2025-01-01T00:00:00",
-    "maturityDate": "2028-01-01T00:00:00",
-    "notionalPrincipal": "1000000",
-    "nominalInterestRate": "0.06",
-    "dayCountConvention": "A365",
-    "cycleOfInterestPayment": "P1YL0",
-    "cycleAnchorDateOfInterestPayment": "2025-01-01T00:00:00",
-    "metadata": {
-      "exportMode": "actus-native",
-      "exportedAt": "2025-01-17T10:30:00Z",
-      "source": "actus-onramp"
+  "portfolioIdentifier": "PORT_COMMERCIAL_LOAN_BOOK",
+  "generatedBy": "actus-onramp",
+  "generatedAt": "2026-03-14T12:10:00.000Z",
+  "contractsGenerated": 96,
+  "validationErrors": [],
+  "contracts": [
+    {
+      "contractIdentifier": "PAM_RPA_ab12cd34_1773490789382_1",
+      "contractType": "PAM",
+      "contractRole": "RPA",
+      "currency": "USD",
+      "initialExchangeDate": "2025-01-01T00:00:00",
+      "maturityDate": "2028-01-01T00:00:00",
+      "notionalPrincipal": "1000000",
+      "nominalInterestRate": "0.0600",
+      "dayCountConvention": "A365",
+      "cycleOfInterestPayment": "P1YL0"
     }
-  }
+  ],
+  "contractLineage": [
+    {
+      "contractIdentifier": "PAM_RPA_ab12cd34_1773490789382_1",
+      "rowIndex": 1,
+      "filename": "demo1.csv",
+      "fields": [
+        {
+          "actusField": "notionalPrincipal",
+          "csvColumn": "Loan Amt ($)",
+          "sourceValue": "1,000,000"
+        }
+      ]
+    }
+  ],
+  "exportMode": "actus-native"
 }
 ```
 
 ## Export Mode Comparison
 
 | Feature | Simple Export | ACTUS Native Export |
-|---------|---|---|
-| **Audience** | Humans, debugging | ACTUS Service, production |
-| **Numbers** | `1000000` | `"1000000"` |
-| **Dates** | `2025-01-01` | `2025-01-01T00:00:00` |
-| **Enums** | `A_365`, `P1Y` | `A365`, `P1YL0` |
-| **Validation** | Standard | Strict ACTUS compliance |
-| **Conversion** | None | Full enum mapping |
-| **Use Case** | Testing, learning | Direct ACTUS simulation |
+|---|---|---|
+| Audience | Humans, QA checks | ACTUS service / production pipes |
+| Numbers | `1000000` | `"1000000"` |
+| Dates | `2025-01-01` | `2025-01-01T00:00:00` |
+| Enums | `A_365`, `P1Y` | `A365`, `P1YL0` |
+| Validation strictness | Standard | Additional ACTUS-native compatibility checks |
+| Portfolio support | Yes | Yes |
+| Lineage payload | Yes | Yes |
 
 ## Enum Conversion Rules
 
 ### Day Count Conventions
 
-Automatically converts internal format to ACTUS native:
-
-| Internal | ACTUS Native | Description |
-|---|---|---|
-| `A_365` | `A365` | Actual/365 Fixed |
-| `A_360` | `A360` | Actual/360 |
-| `30E_360` | `30E360` | 30E/360 ISDA |
-| `30_360` | `30/360` | 30/360 US |
-
-**Validation:** If you provide an unknown value, export fails with a clear error.
+| Internal | ACTUS Native |
+|---|---|
+| `A_365` | `A365` |
+| `A_360` | `A360` |
+| `30E_360` | `30E360` |
+| `30_360` | `30/360` |
 
 ### Interest Payment Cycles
 
-Automatically converts ISO 8601 period codes to ACTUS cycle notation:
+| Internal | ACTUS Native |
+|---|---|
+| `P1Y` | `P1YL0` |
+| `P6M` | `P6ML0` |
+| `P3M` | `P3ML0` |
+| `P1M` | `P1ML0` |
+| `P1W` | `P1WL0` |
+| `P1D` | `P1DL0` |
 
-| Internal | ACTUS Native | Frequency |
-|---|---|---|
-| `P1Y` | `P1YL0` | Annual |
-| `P6M` | `P6ML0` | Semi-annual |
-| `P3M` | `P3ML0` | Quarterly |
-| `P1M` | `P1ML0` | Monthly |
-| `P1W` | `P1WL0` | Weekly |
-| `P1D` | `P1DL0` | Daily |
-
-**Important:** OnRamp normalizes common labels ("Annual", "Monthly", "Quarterly") to ACTUS cycles (P1Y, P1M, P3M) before native conversion. Unknown labels still fail loudly.
-
-**Format:** `PxML0` means:
-- `P` = ISO 8601 period prefix
-- `x` = number of months/years
-- `M`/`Y` = unit (Month/Year)
-- `L0` = ACTUS market convention (last day, accrual)
-
-### Contract Roles
-
-Validated but not converted (already ACTUS-native):
-- `RPA` - Real Position Asset
-- `RPL` - Real Position Liability
-- `LRC` - Long Receiver Credit
-- `LRA` - Long Receiver Asset
-- `BOTH` - Both
-- `BUY` - Buy
-- `SELL` - Sell
+OnRamp normalizes common text labels first (for example, `Annual`, `Yearly`, `Y`, `12M`) before native conversion.
 
 ## Mandatory Fields (ACTUS Native)
 
-When exporting in ACTUS Native mode, these fields are always present:
+The following fields are expected in native contracts:
 
-| Field | Type | Example | Notes |
-|---|---|---|---|
-| `contractIdentifier` | string | `PAM_RPA_1705425600000` | Unique identifier |
-| `contractType` | string | `PAM` | Currently only PAM |
-| `contractRole` | string | `RPA` | ACTUS role code |
-| `currency` | string | `USD` | ISO 4217 code |
-| `initialExchangeDate` | string | `2025-01-01T00:00:00` | Full ISO 8601 |
-| `maturityDate` | string | `2028-01-01T00:00:00` | Full ISO 8601 |
-| `notionalPrincipal` | string | `"1000000"` | Numeric string |
-| `nominalInterestRate` | string | `"0.06"` | Numeric string |
-| `dayCountConvention` | string | `A365` | ACTUS native enum |
-| `cycleOfInterestPayment` | string | `P1YL0` | ACTUS native enum |
-| `cycleAnchorDateOfInterestPayment` | string | `2025-01-01T00:00:00` | Defaults to initial date |
+| Field | Type | Notes |
+|---|---|---|
+| `contractIdentifier` | string | generated if not provided |
+| `contractType` | string | `PAM` |
+| `contractRole` | string | validated role code |
+| `currency` | string | ISO 4217 |
+| `initialExchangeDate` | string | full ISO timestamp |
+| `maturityDate` | string | full ISO timestamp |
+| `notionalPrincipal` | string | numeric string |
+| `nominalInterestRate` | string | numeric string |
+| `dayCountConvention` | string | ACTUS native enum |
+| `cycleOfInterestPayment` | string | ACTUS native enum |
 
 ## Validation Rules
 
-### Basic Validation
-All export modes validate:
-- Required fields are present
-- Data types are correct
-- Dates are parseable
-- Numbers are numeric
+### Base Validation
 
-### ACTUS Native Validation (Additional)
-ACTUS Native mode adds strict validation:
-- **Enum Compatibility**: All enums must convert to ACTUS native format
-- **Precision**: Numeric values must maintain decimal precision as strings
-- **Date Format**: Dates must be ISO 8601 timestamps (YYYY-MM-DDTHH:MM:SS)
-- **Rate Format**: `nominalInterestRate` must be a fractional decimal (e.g., 0.06)
-- **Required Fields**: All mandatory PAM fields must be present
-- **Type Safety**: No implicit type coercion
+All modes validate:
+- Required PAM fields
+- Date parseability
+- Numeric parseability
+- Role/currency/code checks
+
+### Native Additional Validation
+
+ACTUS native mode also validates:
+- Enum convertibility to native format
+- Timestamp formatting suitability
+- Native output constraints for required PAM attributes
 
 ### Error Handling
 
-If validation fails, the API returns `422 Unprocessable Entity`:
-
-```json
-{
-  "error": "Validation errors",
-  "validation": {
-    "ok": false,
-    "errors": [
-      {
-        "field": "dayCountConvention",
-        "message": "Cannot convert to ACTUS native: Unknown day count convention: \"INVALID\""
-      }
-    ]
-  }
-}
-```
-
-**Key principle:** Validation fails fast and loud. No silent defaults or coercion.
+If validation fails, invalid rows are reported in `validationErrors` and skipped during portfolio export.
 
 ## Technical Implementation
 
 ### Code Organization
 
-```
-lib/actus/
-├── enums.ts           # Enum mapping and validation
-├── pam-native.ts      # ACTUS native formatter
-├── export.ts          # Export mode dispatcher
-└── pam.ts             # Existing PAM logic (preserved)
-
-lib/
-└── validation.ts      # Updated with ACTUS native rules
-
-app/api/
-└── export/route.ts    # Updated endpoint
+```text
+src/lib/actus/enums.ts
+src/lib/actus/pam-native.ts
+src/lib/actus/export.ts
+src/lib/validation.ts
+src/app/api/export/route.ts
 ```
 
-### Key Modules
+### UI Notes
 
-#### `lib/actus/enums.ts`
-Provides strict enum conversion:
-- `convertDayCountConvention(internalFormat)` → ACTUS format or error
-- `convertInterestPaymentCycle(internalFormat)` → ACTUS format or error
-- `validateContractRole(role)` → validated role or error
-- `validateContractType(type)` → validated type or error
-
-**All functions throw descriptive errors on invalid input.**
-
-#### `lib/actus/pam-native.ts`
-Builds ACTUS native contracts:
-- `buildActusNativePamContract(attributes)` → ACTUS native JSON
-- `formatActusDate(dateStr)` → full ISO 8601 timestamp
-- `formatActusNumber(value)` → numeric string with precision preserved
-- `validateActusNativePamContract(contract)` → type guard
-
-#### `lib/actus/export.ts`
-Routes exports to correct formatter:
-- `exportPamContract(attributes, mode)` → Simple or ACTUS Native
-- `exportPamSimple(attributes)` → Simple format
-- `exportPamActusNative(attributes)` → ACTUS Native format
-
-### API Usage
-
-**Request:**
-```json
-{
-  "uploadId": "string (required)",
-  "mappingId": "string (required)",
-  "contractType": "PAM",
-  "mode": "simple" | "actus-native" (default: "simple")
-}
-```
-
-**Response (Success, 200 OK):**
-```json
-{
-  "contractId": "uuid",
-  "payload": { ... },
-  "exportMode": "simple" | "actus-native",
-  "message": "Contract exported in [mode] format"
-}
-```
-
-**Response (Validation Error, 422 Unprocessable Entity):**
-```json
-{
-  "error": "Validation errors",
-  "validation": {
-    "ok": false,
-    "errors": [ ... ]
-  }
-}
-```
-
-**Response (Other Error, 400/404/500):**
-```json
-{
-  "error": "string"
-}
-```
+On the export screen:
+- ACTUS Native Verification section is collapsed by default and expandable
+- Projected Cashflows By Year section is collapsed by default and expandable
+- Data Lineage section appears below generated JSON and is collapsed by default
 
 ## Testing
 
 ### Unit Tests
 
-Comprehensive test suite in `__tests__/actus-native.test.ts`:
-
 ```bash
 npm test -- __tests__/actus-native.test.ts
 ```
 
-Tests cover:
-- ✅ Enum conversion accuracy
-- ✅ Date formatting
-- ✅ Number serialization
-- ✅ Contract building
-- ✅ Validation
-- ✅ ACTUS GitHub test suite compatibility
-- ✅ Error handling
+### Integration Script
 
-### Sample Test Data
-
-Valid PAM attributes for testing:
-```typescript
-{
-  contractType: "PAM",
-  contractRole: "RPA",
-  currency: "USD",
-  initialExchangeDate: "2025-01-01T00:00:00",
-  maturityDate: "2028-01-01T00:00:00",
-  notionalPrincipal: "1000000",
-  nominalInterestRate: "0.06",
-  dayCountConvention: "A_365",
-  cycleOfInterestPayment: "P1Y",
-}
+```bash
+npx ts-node __tests__/integration-test.ts
 ```
 
-Expected ACTUS native output:
-```json
-{
-  "contractIdentifier": "...",
-  "contractType": "PAM",
-  "contractRole": "RPA",
-  "currency": "USD",
-  "initialExchangeDate": "2025-01-01T00:00:00",
-  "maturityDate": "2028-01-01T00:00:00",
-  "notionalPrincipal": "1000000",
-  "nominalInterestRate": "0.06",
-  "dayCountConvention": "A365",
-  "cycleOfInterestPayment": "P1YL0",
-  "cycleAnchorDateOfInterestPayment": "2025-01-01T00:00:00"
-}
-```
+## ACTUS Service Integration Notes
 
-## Backward Compatibility
+- Use `mode: "actus-native"` for production handoff
+- Validate skipped rows from `validationErrors` before final submission
+- Use `contractLineage` for audit evidence when required by governance workflows
 
-- **Simple export is unchanged** (default behavior preserved)
-- **Existing code continues to work** (no breaking changes)
-- **API is extended, not replaced** (new `mode` parameter is optional)
-- **Database schema unchanged** (payload field stores any JSON)
+---
 
-## ACTUS Service Integration
-
-### Using Exported JSON with ACTUS Service
-
-1. **Export in ACTUS Native mode**
-2. **Download the JSON payload**
-3. **Open ACTUS Service Community Edition**
-4. **Paste JSON into the input field**
-5. **Click "Simulate"**
-6. **Cashflows generate without errors**
-
-### Known Compatibility
-
-Exported JSON is tested for compatibility with:
-- ✅ ACTUS GitHub test suite structure (PAM tests)
-- ✅ ACTUS Service Community Edition input format
-- ✅ Official ACTUS specification
-
-No manual edits needed. This is the feature's definition of success.
-
-## Performance Notes
-
-- **Enum conversion**: O(1) map lookup
-- **Date formatting**: String concatenation
-- **Number formatting**: String conversion (no rounding, no loss of precision)
-- **Validation**: Linear scan of attributes
-
-Export is fast enough for real-time HTTP responses (< 50ms for typical contracts).
-
-## Future Enhancements
-
-Possible future improvements (not in this release):
-- Additional contract types (ANN, LAM, LOAN, etc.)
-- Batch export mode
-- Export format negotiation (JSON-LD, XML, etc.)
-- Optional fields (more PAM attributes)
-- Cycle validation (e.g., ensure cycles are valid for PAM)
-
-Current scope: **PAM contracts, production-ready, ACTUS Service compatible.**
-
-## Troubleshooting
-
-### Export fails with "Unknown day count convention"
-
-**Problem:** You used an enum value that can't convert to ACTUS native.
-
-**Solution:** Check [Enum Conversion Rules](#enum-conversion-rules). Valid internal formats are: `A_365`, `A_360`, `30E_360`, `30_360`.
-
-### Export produces "Cannot convert to ACTUS native"
-
-**Problem:** One of your enum values can't be converted.
-
-**Solution:** Review the error message. It will tell you which field failed and why. Common issues:
-- Typo in day count convention
-- Non-standard cycle format
-- Invalid contract role
-
-### Dates don't format correctly
-
-**Problem:** Exported dates don't match ACTUS format.
-
-**Solution:** ACTUS Native mode outputs `YYYY-MM-DDTHH:mm:ss`. If your data has different format, ensure mapping captures ISO 8601 date (YYYY-MM-DD).
-
-### Numbers become strings
-
-**Problem:** `notionalPrincipal: "1000000"` instead of `1000000`.
-
-**Solution:** This is correct for ACTUS Native mode. ACTUS requires numbers as strings to preserve precision. Simple mode returns numbers.
-
-## References
-
-- [ACTUS GitHub Repository](https://github.com/actusfrf/actus-core)
-- [ACTUS Specification](https://www.actusfrf.org/)
-- [ACTUS Service Community Edition](https://www.actusfrf.org/service)
-- [ISO 8601 Standard](https://en.wikipedia.org/wiki/ISO_8601)
-
-## Support
-
-For issues or questions:
-1. Check the [troubleshooting section](#troubleshooting)
-2. Review test cases in `__tests__/actus-native.test.ts`
-3. Check ACTUS GitHub test suite for examples
-4. Open an issue in the repository
+**Last Updated:** 2026-03-14  
+**Version:** 1.1.0

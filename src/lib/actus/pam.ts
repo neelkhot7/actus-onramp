@@ -76,7 +76,7 @@ export function normalizeInterestCycle(value: string): string {
   const normalized = value.toLowerCase().trim();
   
   // Map common variations to ACTUS ISO 8601 period codes
-  if (normalized.includes("annual") || normalized.includes("yearly") || normalized === "1y" || normalized === "12m" || normalized.includes("once per year")) {
+  if (normalized.includes("annual") || normalized.includes("yearly") || normalized === "1y" || normalized === "y" || normalized === "12m" || normalized.includes("once per year")) {
     return "P1Y";
   }
   if (normalized.includes("semi") || normalized === "6m" || normalized.includes("biannual")) {

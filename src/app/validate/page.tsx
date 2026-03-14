@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 import { pamRequiredAttributes } from "@/lib/actus/pam";
@@ -27,10 +28,12 @@ type MappingPayload = {
   optionalMappings?: PamOptionalMappings;
 };
 
-export default function ValidatePage() {
-  const [uploadId, setUploadId] = useState<string | null>(null);
-  const [mappingId, setMappingId] = useState<string | null>(null);
-  const [contractType, setContractType] = useState<string>("PAM");
+function ValidatePageContent() {
+  const searchParams = useSearchParams();
+  const uploadId = searchParams.get("uploadId");
+  const mappingId = searchParams.get("mappingId");
+  const portfolioId = searchParams.get("portfolioId");
+  const contractType = searchParams.get("contractType") ?? "PAM";
 
   const [upload, setUpload] = useState<UploadPayload | null>(null);
   const [mapping, setMapping] = useState<MappingPayload | null>(null);
@@ -41,18 +44,6 @@ export default function ValidatePage() {
   const isPreviewOnly = contractType !== "PAM";
   const previewTooltip =
     "Schema visible for education and planning. Validation/export intentionally disabled.";
-
-  // Get query params from URL after hydration
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      setUploadId(params.get("uploadId"));
-      setMappingId(params.get("mappingId"));
-      setContractType(params.get("contractType") ?? "PAM");
-    } catch (err) {
-      console.error("Failed to parse query params:", err);
-    }
-  }, []);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -97,6 +88,7 @@ export default function ValidatePage() {
 
   const errors = result?.errors ?? [];
   const warnings = result?.warnings ?? [];
+  const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
 
   return (
     <div className="stack gap-md">
@@ -107,7 +99,7 @@ export default function ValidatePage() {
             <p className="text-sm">Validate that all required PAM attributes are present and properly mapped.</p>
           </div>
           {result?.ok && mappingId && uploadId && (
-            <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}`}>
+            <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}`}>
               Next: Export →
             </Link>
           )}
@@ -224,5 +216,13 @@ export default function ValidatePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ValidatePage() {
+  return (
+    <Suspense fallback={<div className="card">Loading validation page...</div>}>
+      <ValidatePageContent />
+    </Suspense>
   );
 }

@@ -7,15 +7,30 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Portfolio {
+  id          String   @id
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  uploads     Upload[]
+}
+
 model Upload {
   id         String           @id
   filename   String
+  fileType   String           @default("csv")
+  portfolioId String?
   columns    String[]
   sampleRows Json
+  rowCount   Int              @default(0)
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
   mappings   MappingConfig[]
   contracts  ActusContract[]
+  portfolio  Portfolio?       @relation(fields: [portfolioId], references: [id])
+
+  @@index([portfolioId])
 }
 
 model MappingConfig {
@@ -28,15 +43,23 @@ model MappingConfig {
   updatedAt          DateTime        @updatedAt
   upload             Upload          @relation(fields: [uploadId], references: [id])
   contracts          ActusContract[]
+
+  @@index([uploadId])
 }
 
 model ActusContract {
-  id            String   @id
-  uploadId      String
-  mappingId     String
-  contractType  String
-  payload       Json
-  createdAt     DateTime @default(now())
-  upload        Upload   @relation(fields: [uploadId], references: [id])
-  mapping       MappingConfig @relation(fields: [mappingId], references: [id])
+  id                String   @id
+  uploadId          String
+  mappingId         String
+  contractType      String
+  payload           Json
+  currency          String?
+  notionalPrincipal Float?
+  createdAt         DateTime @default(now())
+  upload            Upload   @relation(fields: [uploadId], references: [id])
+  mapping           MappingConfig @relation(fields: [mappingId], references: [id])
+
+  @@index([uploadId])
+  @@index([mappingId])
+  @@index([currency])
 }

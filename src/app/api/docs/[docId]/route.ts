@@ -1,4 +1,4 @@
-import { readFileSync } from "fs";
+import { readFile } from "fs/promises";
 import { join } from "path";
 import { Marked } from "marked";
 import { NextRequest, NextResponse } from "next/server";
@@ -63,12 +63,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // Read the file
     let content: string;
     try {
-      content = readFileSync(filePath, "utf-8");
+      content = await readFile(filePath, "utf-8");
     } catch {
       // Try uppercase version
       filePath = join(docsDir, `${docId.toUpperCase()}.md`);
       try {
-        content = readFileSync(filePath, "utf-8");
+        content = await readFile(filePath, "utf-8");
       } catch {
         return NextResponse.json({ error: "Document not found" }, { status: 404 });
       }
@@ -106,7 +106,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return new NextResponse(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
+        "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
       },
     });
   } catch (error) {

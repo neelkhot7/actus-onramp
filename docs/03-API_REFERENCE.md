@@ -4,21 +4,22 @@ Complete API documentation for ACTUS OnRamp endpoints.
 
 ## Overview
 
-ACTUS OnRamp provides a REST API for programmatic contract processing. All endpoints are accessible from your application at `http://localhost:3000/api/`.
+ACTUS OnRamp provides a REST API for programmatic contract onboarding, validation, and portfolio export.
 
 ## Authentication
 
-Currently, no authentication is required. In production, API key authentication should be implemented.
+Currently, no authentication is required. In production, API key or OAuth-based authentication should be implemented.
 
 ## Request/Response Format
 
-- **Content-Type**: `application/json`
-- **Method**: POST for all endpoints (stateful operations)
-- **Errors**: Standard HTTP status codes + error messages
+- Content-Type:
+  - `multipart/form-data` for file upload endpoint
+  - `application/json` for all other endpoints
+- Errors: Standard HTTP status codes + JSON error messages
 
 ## Base URL
 
-```
+```text
 http://localhost:3000/api/
 ```
 
@@ -26,517 +27,381 @@ http://localhost:3000/api/
 
 ### 1. POST /api/csv
 
-Upload and parse a CSV file.
+Upload and parse a source file (CSV/XLSX/JSON).
 
 #### Request
 
-```http
-POST /api/csv
-Content-Type: application/json
+`multipart/form-data`
 
-{
-  "filename": "contracts.csv",
-  "content": "contractRole,currency,initialExchangeDate,maturityDate,notionalPrincipal,nominalInterestRate,dayCountConvention,cycleOfInterestPayment\nRPA,USD,2025-01-01,2028-01-01,1000000,0.06,A_365,P1Y"
-}
-```
-
-#### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| filename | string | ✓ | Original CSV filename |
-| content | string | ✓ | CSV file content as string |
+| Field | Type | Required | Description |
+|---|---|---|---|
+| file | File | Yes | `.csv`, `.xlsx`, or `.json` input file |
+| portfolioId | string | No | Existing portfolio ID to attach this upload |
 
 #### Response - Success (200 OK)
 
 ```json
 {
-  "uploadId": "b76860c2-ae4f-4e87-834e-ce05965ce0d0",
-  "filename": "contracts.csv",
-  "columns": [
-    "contractRole",
-    "currency",
-    "initialExchangeDate",
-    "maturityDate",
-    "notionalPrincipal",
-    "nominalInterestRate",
-    "dayCountConvention",
-    "cycleOfInterestPayment"
-  ],
+  "uploadId": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
+  "portfolioId": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+  "fileType": "csv",
+  "columns": ["Loan ID", "Rate %", "CCY"],
   "sampleRows": [
     {
-      "contractRole": "RPA",
-      "currency": "USD",
-      "initialExchangeDate": "2025-01-01",
-      "maturityDate": "2028-01-01",
-      "notionalPrincipal": "1000000",
-      "nominalInterestRate": "0.06",
-      "dayCountConvention": "A_365",
-      "cycleOfInterestPayment": "P1Y"
+      "Loan ID": "LN-2024-001",
+      "Rate %": "6",
+      "CCY": "USD"
     }
-  ]
+  ],
+  "totalRows": 50
 }
 ```
 
-#### Response - Error (400 Bad Request)
+#### Response - Error
 
 ```json
-{
-  "error": "Invalid CSV format"
-}
+{ "error": "Could not parse uploaded file" }
 ```
 
 #### Error Cases
 
-| Status | Error | Cause |
-|--------|-------|-------|
-| 400 | "Invalid CSV format" | File is not valid CSV |
-| 400 | "No headers found" | CSV has no header row |
-| 400 | "No data rows found" | CSV has headers but no data |
-| 400 | "File too large" | File exceeds 10MB |
+| Status | Cause |
+|---|---|
+| 400 | File missing or unsupported format |
+| 400 | File parsing failed |
+| 404 | Provided portfolioId does not exist |
 
-#### Example Usage
+---
 
-```javascript
-const formData = new FormData();
-const csvFile = new File([csvContent], 'contracts.csv', { type: 'text/csv' });
-formData.append('file', csvFile);
+### 2. GET /api/csv
 
-const response = await fetch('/api/csv', {
-  method: 'POST',
-  body: formData
-});
+Fetch stored upload metadata.
 
-const data = await response.json();
-console.log(data.uploadId); // Use in next steps
+#### Query Parameters
+
+| Parameter | Required | Description |
+|---|---|---|
+| uploadId | Yes | Upload ID |
+
+#### Response - Success (200 OK)
+
+```json
+{
+  "uploadId": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
+  "portfolioId": null,
+  "fileType": "csv",
+  "filename": "demo1.csv",
+  "columns": ["Loan ID", "Rate %", "CCY"],
+  "sampleRows": [{ "Loan ID": "LN-2024-001", "Rate %": "6", "CCY": "USD" }],
+  "totalRows": 50
+}
 ```
 
 ---
 
-### 2. POST /api/mapping
+### 3. POST /api/mapping
 
 Create a field mapping configuration.
 
 #### Request
 
-```http
-POST /api/mapping
-Content-Type: application/json
-
-{
-  "uploadId": "b76860c2-ae4f-4e87-834e-ce05965ce0d0",
-  "contractType": "PAM",
-  "attributeMappings": {
-    "contractRole": "contractRole",
-    "currency": "currency",
-    "initialExchangeDate": "initialExchangeDate",
-    "maturityDate": "maturityDate",
-    "notionalPrincipal": "notionalPrincipal",
-    "nominalInterestRate": "nominalInterestRate",
-    "dayCountConvention": "A_365",
-    "cycleOfInterestPayment": "cycleOfInterestPayment"
-  }
-}
-```
-
-#### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| uploadId | string (UUID) | ✓ | Upload ID from CSV endpoint |
-| contractType | string | ✓ | Contract type (currently: "PAM") |
-| attributeMappings | object | ✓ | Field to column mappings |
-
-#### Attribute Mappings
-
-Map ACTUS attributes to CSV columns:
-
 ```json
 {
-  "contractRole": "column_name_or_value",
-  "currency": "column_name_or_value",
-  "initialExchangeDate": "column_name",
-  "maturityDate": "column_name",
-  "notionalPrincipal": "column_name",
-  "nominalInterestRate": "column_name",
-  "dayCountConvention": "A_365",
-  "cycleOfInterestPayment": "column_name"
+  "uploadId": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
+  "contractType": "PAM",
+  "attributeMappings": {
+    "contractRole": "Contract Role",
+    "currency": "CCY",
+    "initialExchangeDate": "Start Dt",
+    "maturityDate": "Maturity Dt",
+    "notionalPrincipal": "Loan Amt ($)",
+    "nominalInterestRate": "Rate %",
+    "dayCountConvention": "A_365",
+    "cycleOfInterestPayment": "Interest Cycle"
+  },
+  "optionalMappings": {}
 }
 ```
-
-**Notes:**
-- For columns: Use exact CSV header name
-- For direct values: Use literal value (e.g., "A_365", "USD")
-- Optional fields can be omitted
 
 #### Response - Success (200 OK)
 
 ```json
 {
   "mappingId": "651a1168-efc8-4db0-b9d4-2c24225122eb",
-  "uploadId": "b76860c2-ae4f-4e87-834e-ce05965ce0d0",
-  "contractType": "PAM",
-  "attributeMappings": {
-    "contractRole": "contractRole",
-    "currency": "currency",
-    "initialExchangeDate": "initialExchangeDate",
-    "maturityDate": "maturityDate",
-    "notionalPrincipal": "notionalPrincipal",
-    "nominalInterestRate": "nominalInterestRate",
-    "dayCountConvention": "A_365",
-    "cycleOfInterestPayment": "cycleOfInterestPayment"
-  }
+  "attributeMappings": { "currency": "CCY" },
+  "optionalMappings": {}
 }
 ```
-
-#### Response - Error (400 Bad Request)
-
-```json
-{
-  "error": "Upload not found or invalid contract type"
-}
-```
-
-#### Error Cases
-
-| Status | Error | Cause |
-|--------|-------|-------|
-| 400 | "uploadId not provided" | Missing upload ID |
-| 400 | "contractType not supported" | Invalid contract type |
-| 404 | "Upload not found" | Upload ID doesn't exist |
-| 400 | "attributeMappings must be object" | Invalid mapping format |
 
 ---
 
-### 3. POST /api/validation
+### 4. GET /api/mapping
 
-Validate mapped data before export.
+Fetch mapping by `mappingId` or latest mapping by `uploadId`.
 
-#### Request
+#### Query Parameters
 
-```http
-POST /api/validation
-Content-Type: application/json
+| Parameter | Required | Description |
+|---|---|---|
+| mappingId | No* | Mapping ID |
+| uploadId | No* | Upload ID (returns latest mapping) |
 
-{
-  "uploadId": "b76860c2-ae4f-4e87-834e-ce05965ce0d0",
-  "mappingId": "651a1168-efc8-4db0-b9d4-2c24225122eb"
-}
-```
-
-#### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| uploadId | string (UUID) | ✓ | Upload ID from CSV endpoint |
-| mappingId | string (UUID) | ✓ | Mapping ID from mapping endpoint |
-
-#### Response - Success (200 OK)
-
-```json
-{
-  "validation": {
-    "ok": true,
-    "errors": []
-  }
-}
-```
-
-#### Response - Validation Error (422 Unprocessable Entity)
-
-```json
-{
-  "error": "Validation errors",
-  "validation": {
-    "ok": false,
-    "errors": [
-      {
-        "field": "currency",
-        "message": "currency must be a 3-letter ISO code."
-      },
-      {
-        "field": "initialExchangeDate",
-        "message": "initialExchangeDate must be a valid date (e.g., 2025-01-01 or 01-01-25)."
-      }
-    ]
-  }
-}
-```
-
-#### Validation Errors
-
-Common validation errors:
-
-| Field | Error | Solution |
-|-------|-------|----------|
-| contractRole | "not a recognized ACTUS role code" | Use: RPA, RPL, LRC, LRA, BOTH, BUY, SELL |
-| currency | "must be a 3-letter ISO code" | Use: USD, EUR, GBP, JPY, CHF, etc. |
-| initialExchangeDate | "must be a valid date" | Use supported date format |
-| maturityDate | "must be a valid date" | Use supported date format |
-| notionalPrincipal | "must be numeric" | Remove letters, commas OK |
-| nominalInterestRate | "must be numeric" | Use 0-1 decimal or 0-100 percentage |
-| dayCountConvention | "must be one of: A_365, A_360, 30E_360, 30_360" | Use valid ACTUS code |
-
-#### Error Cases
-
-| Status | Error | Cause |
-|--------|-------|-------|
-| 400 | "uploadId and mappingId are required" | Missing parameters |
-| 404 | "Upload or mapping not found" | Upload/mapping doesn't exist |
-| 422 | (see validation errors) | Data validation failed |
+`*` Provide at least one.
 
 ---
 
-### 4. POST /api/export
+### 5. POST /api/validation
 
-Export contract as ACTUS-compliant JSON.
+Validate mapped data (sample row) before export.
 
 #### Request
 
-```http
-POST /api/export
-Content-Type: application/json
-
+```json
 {
-  "uploadId": "b76860c2-ae4f-4e87-834e-ce05965ce0d0",
+  "uploadId": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
   "mappingId": "651a1168-efc8-4db0-b9d4-2c24225122eb",
   "contractType": "PAM"
 }
 ```
 
-#### Parameters
+#### Response - Success (200 OK)
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| uploadId | string (UUID) | ✓ | Upload ID from CSV endpoint |
-| mappingId | string (UUID) | ✓ | Mapping ID from mapping endpoint |
-| contractType | string | ✓ | Contract type (must be "PAM") |
+```json
+{
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "mappedAttributes": {
+    "contractType": "PAM",
+    "currency": "USD"
+  }
+}
+```
+
+---
+
+### 6. GET /api/portfolio
+
+List portfolios.
 
 #### Response - Success (200 OK)
 
 ```json
 {
-  "contractId": "550e8400-e29b-41d4-a716-446655440000",
-  "payload": {
-    "contractIdentifier": "PAM_RPA_1705520400000",
-    "contractType": "PAM",
-    "contractRole": "RPA",
-    "currency": "USD",
-    "initialExchangeDate": "2025-01-01",
-    "maturityDate": "2028-01-01",
-    "notionalPrincipal": 1000000,
-    "nominalInterestRate": 0.06,
-    "dayCountConvention": "A_365",
-    "cycleOfInterestPayment": "P1Y"
-  }
+  "portfolios": [
+    {
+      "id": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+      "name": "Commercial Loan Book",
+      "description": "Q1 import",
+      "createdAt": "2026-03-14T12:00:00.000Z"
+    }
+  ]
 }
 ```
 
-#### Response - Validation Error (422 Unprocessable Entity)
+---
+
+### 7. POST /api/portfolio
+
+Create a portfolio.
+
+#### Request
 
 ```json
 {
-  "error": "Validation errors",
-  "validation": {
-    "ok": false,
-    "errors": [
-      {
-        "field": "currency",
-        "message": "currency must be a 3-letter ISO code."
-      }
-    ]
-  }
+  "name": "Commercial Loan Book",
+  "description": "Q1 import"
 }
 ```
 
-#### Payload Structure
+#### Response - Success (200 OK)
 
-The `payload` object contains the ACTUS-compliant contract:
+```json
+{
+  "id": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+  "name": "Commercial Loan Book",
+  "description": "Q1 import",
+  "createdAt": "2026-03-14T12:00:00.000Z"
+}
+```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| contractIdentifier | string | Unique contract ID (PAM_\<role>_\<timestamp>) |
-| contractType | string | Always "PAM" |
-| contractRole | string | ACTUS role code |
-| currency | string | ISO 4217 currency code |
-| initialExchangeDate | string | ISO-8601 date (YYYY-MM-DD) |
-| maturityDate | string | ISO-8601 date (YYYY-MM-DD) |
-| notionalPrincipal | number | Principal amount (not string) |
-| nominalInterestRate | number | Decimal 0-1 (not percentage) |
-| dayCountConvention | string | ACTUS day count code |
-| cycleOfInterestPayment | string | ISO 8601 period (P1Y, P6M, etc.) |
+---
+
+### 8. GET /api/portfolio/[portfolioId]
+
+Fetch portfolio dashboard data.
+
+#### Response - Success (200 OK)
+
+```json
+{
+  "id": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+  "portfolioIdentifier": "PORT_COMMERCIAL_LOAN_BOOK",
+  "name": "Commercial Loan Book",
+  "description": "Q1 import",
+  "createdAt": "2026-03-14T12:00:00.000Z",
+  "totalUploads": 2,
+  "totalContracts": 100,
+  "totalPrincipal": 24500000,
+  "currencyMix": [
+    { "currency": "USD", "contractCount": 80, "principal": 20000000, "share": 80 }
+  ],
+  "uploads": [
+    {
+      "id": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
+      "filename": "demo1.csv",
+      "fileType": "csv",
+      "rowCount": 50,
+      "createdAt": "2026-03-14T12:01:00.000Z",
+      "hasMapping": true,
+      "latestMappingId": "651a1168-efc8-4db0-b9d4-2c24225122eb",
+      "contractCount": 42
+    }
+  ]
+}
+```
+
+---
+
+### 9. POST /api/export
+
+Export contracts in simple or ACTUS native mode.
+
+#### Request Variants
+
+Single upload export:
+
+```json
+{
+  "uploadId": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
+  "mappingId": "651a1168-efc8-4db0-b9d4-2c24225122eb",
+  "mode": "simple"
+}
+```
+
+Portfolio export:
+
+```json
+{
+  "portfolioId": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+  "mode": "actus-native"
+}
+```
+
+#### Response - Success (200 OK)
+
+```json
+{
+  "portfolioId": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+  "portfolioIdentifier": "PORT_COMMERCIAL_LOAN_BOOK",
+  "generatedBy": "actus-onramp",
+  "generatedAt": "2026-03-14T12:10:00.000Z",
+  "sourceUploads": 2,
+  "contractsGenerated": 96,
+  "validationErrors": [],
+  "contracts": [],
+  "contractLineage": [
+    {
+      "contractIdentifier": "PAM_RPA_ab12cd34_1773490789382_1",
+      "rowIndex": 1,
+      "uploadId": "0d4c9d98-3d65-4dc0-a229-2e8df0ef7a4c",
+      "filename": "demo1.csv",
+      "fields": [
+        {
+          "actusField": "notionalPrincipal",
+          "csvColumn": "Loan Amt ($)",
+          "sourceValue": "1,000,000"
+        }
+      ]
+    }
+  ],
+  "portfolioCashflowSummary": [
+    {
+      "year": 2026,
+      "currency": "USD",
+      "interest": 12345.67,
+      "principal": 1000000,
+      "total": 1012345.67,
+      "contractCount": 10
+    }
+  ],
+  "exportMode": "simple",
+  "message": "Portfolio exported in simple human-readable format"
+}
+```
 
 #### Error Cases
 
-| Status | Error | Cause |
-|--------|-------|-------|
-| 400 | "uploadId and mappingId are required" | Missing parameters |
-| 400 | "Only PAM export is supported" | Contract type not PAM |
-| 404 | "Upload or mapping not found" | Upload/mapping doesn't exist |
-| 422 | (validation errors) | Data validation failed |
-
-#### Example Usage
-
-```javascript
-const response = await fetch('/api/export', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    uploadId: 'b76860c2-ae4f-4e87-834e-ce05965ce0d0',
-    mappingId: '651a1168-efc8-4db0-b9d4-2c24225122eb',
-    contractType: 'PAM'
-  })
-});
-
-const data = await response.json();
-
-if (response.ok) {
-  console.log('Contract generated:', data.contractId);
-  console.log('JSON:', JSON.stringify(data.payload, null, 2));
-  
-  // Download
-  const blob = new Blob([JSON.stringify(data.payload)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${data.contractId}.json`;
-  a.click();
-} else {
-  console.error('Export failed:', data.error);
-}
-```
+| Status | Cause |
+|---|---|
+| 400 | Missing required identifiers |
+| 400 | Unsupported contract type or export mode |
+| 404 | Upload/mapping/portfolio not found |
 
 ---
 
 ## Complete Workflow Example
 
-### Step 1: Upload CSV
+### Step 1: Create Portfolio
+
+```bash
+curl -X POST http://localhost:3000/api/portfolio \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Commercial Loan Book","description":"Q1 import"}'
+```
+
+### Step 2: Upload File
 
 ```bash
 curl -X POST http://localhost:3000/api/csv \
-  -H "Content-Type: application/json" \
-  -d '{
-    "filename": "contracts.csv",
-    "content": "contractRole,currency,initialExchangeDate,maturityDate,notionalPrincipal,nominalInterestRate,dayCountConvention\nRPA,USD,2025-01-01,2028-01-01,1000000,0.06,A_365"
-  }'
+  -F "file=@demo1.csv" \
+  -F "portfolioId=<portfolio-id>"
 ```
 
-Response:
-```json
-{
-  "uploadId": "upload123",
-  "columns": ["contractRole", "currency", ...],
-  "sampleRows": [...]
-}
-```
-
-### Step 2: Create Mapping
+### Step 3: Save Mapping
 
 ```bash
 curl -X POST http://localhost:3000/api/mapping \
   -H "Content-Type: application/json" \
   -d '{
-    "uploadId": "upload123",
-    "contractType": "PAM",
-    "attributeMappings": {
-      "contractRole": "contractRole",
-      "currency": "currency",
-      "initialExchangeDate": "initialExchangeDate",
-      "maturityDate": "maturityDate",
-      "notionalPrincipal": "notionalPrincipal",
-      "nominalInterestRate": "nominalInterestRate",
-      "dayCountConvention": "A_365"
+    "uploadId":"<upload-id>",
+    "contractType":"PAM",
+    "attributeMappings":{
+      "contractRole":"Contract Role",
+      "currency":"CCY",
+      "initialExchangeDate":"Start Dt",
+      "maturityDate":"Maturity Dt",
+      "notionalPrincipal":"Loan Amt ($)",
+      "nominalInterestRate":"Rate %",
+      "dayCountConvention":"A_365",
+      "cycleOfInterestPayment":"Interest Cycle"
     }
   }'
 ```
 
-Response:
-```json
-{
-  "mappingId": "mapping456"
-}
-```
-
-### Step 3: Validate
+### Step 4: Validate
 
 ```bash
 curl -X POST http://localhost:3000/api/validation \
   -H "Content-Type: application/json" \
-  -d '{
-    "uploadId": "upload123",
-    "mappingId": "mapping456"
-  }'
+  -d '{"uploadId":"<upload-id>","mappingId":"<mapping-id>","contractType":"PAM"}'
 ```
 
-Response:
-```json
-{
-  "validation": {
-    "ok": true,
-    "errors": []
-  }
-}
-```
-
-### Step 4: Export
+### Step 5: Export Portfolio
 
 ```bash
 curl -X POST http://localhost:3000/api/export \
   -H "Content-Type: application/json" \
-  -d '{
-    "uploadId": "upload123",
-    "mappingId": "mapping456",
-    "contractType": "PAM"
-  }'
-```
-
-Response:
-```json
-{
-  "contractId": "contract789",
-  "payload": {
-    "contractIdentifier": "PAM_RPA_...",
-    "contractType": "PAM",
-    "contractRole": "RPA",
-    ...
-  }
-}
+  -d '{"portfolioId":"<portfolio-id>","mode":"simple"}'
 ```
 
 ---
-
-## Rate Limiting
-
-Currently not implemented. In production, implement:
-- 100 requests per minute per IP
-- 1000 requests per hour per API key
-- 10MB max file size
-
-## CORS
-
-Currently not restricted (same-origin only). Add CORS headers in production:
-```
-Access-Control-Allow-Origin: https://yourdomain.com
-Access-Control-Allow-Methods: POST
-Access-Control-Allow-Headers: Content-Type
-```
 
 ## Versioning
 
-Current version: **v1**
-
-Future: Support multiple API versions:
-- `/api/v1/csv`
-- `/api/v2/csv` (if breaking changes)
-
-## Deprecation Policy
-
-Breaking changes will:
-1. Be announced 90 days in advance
-2. Provide migration guide
-3. Support old version for 6 months
+Current version: v1
 
 ---
 
-**Last Updated:** 2026-01-17  
-**Version:** 1.0.0
+**Last Updated:** 2026-03-14  
+**Version:** 1.1.0

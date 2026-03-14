@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { PamMapping, pamRequiredAttributes, suggestPamMapping } from "@/lib/actus/pam";
 import {
@@ -37,12 +38,14 @@ function toLabel(key: string): string {
     .trim();
 }
 
-export default function MappingConfigurePage() {
-  const [uploadId, setUploadId] = useState<string | null>(null);
-  const [contractType, setContractType] = useState("PAM");
+function MappingConfigurePageContent() {
+  const searchParams = useSearchParams();
+  const uploadId = searchParams.get("uploadId");
+  const portfolioId = searchParams.get("portfolioId");
+  const contractType = searchParams.get("contractType") ?? "PAM";
 
   const [upload, setUpload] = useState<UploadPayload | null>(null);
-  const [mapping, setMapping] = useState<PamMapping>({ contractType: "PAM" });
+  const [mapping, setMapping] = useState<PamMapping>({ contractType: searchParams.get("contractType") ?? "PAM" });
   const [optionalMappings, setOptionalMappings] = useState<PamOptionalMappings>({});
   const [enabledOptionalAttributes, setEnabledOptionalAttributes] = useState<
     Partial<Record<PamOptionalAttributeKey, boolean>>
@@ -60,19 +63,6 @@ export default function MappingConfigurePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlUploadId = params.get("uploadId");
-      const urlContractType = params.get("contractType") ?? "PAM";
-      setUploadId(urlUploadId);
-      setContractType(urlContractType);
-      setMapping((prev) => ({ ...prev, contractType: urlContractType }));
-    } catch (err) {
-      console.error("Failed to parse query params:", err);
-    }
-  }, []);
-
-  useEffect(() => {
     if (!uploadId) return;
     const fetchUpload = async () => {
       const res = await fetch(`/api/csv?uploadId=${uploadId}`);
@@ -88,6 +78,7 @@ export default function MappingConfigurePage() {
   }, [uploadId]);
 
   const sampleRow = useMemo(() => upload?.sampleRows?.[0] ?? null, [upload]);
+  const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
 
   const availableColumns = useMemo(() => {
     if (!upload) return {};
@@ -220,7 +211,7 @@ export default function MappingConfigurePage() {
             <p className="text-sm">Select which columns from your CSV correspond to each required ACTUS attribute.</p>
           </div>
           {mappingId && (
-            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}`}>
+            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}`}>
               Next: Validate →
             </Link>
           )}
@@ -415,7 +406,7 @@ export default function MappingConfigurePage() {
             )}
 
             <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
-              <Link className="button secondary" href={`/mapping?uploadId=${uploadId}&contractType=${contractType}`}>
+              <Link className="button secondary" href={`/mapping?uploadId=${uploadId}&contractType=${contractType}${portfolioSuffix}`}>
                 Previous
               </Link>
               <button className="button" onClick={handleSave} disabled={saving || !upload}>
@@ -430,11 +421,19 @@ export default function MappingConfigurePage() {
         {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
 
         {mappingId && (
-          <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}`}>
+          <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}`}>
             Next
           </Link>
         )}
       </div>
     </div>
+  );
+}
+
+export default function MappingConfigurePage() {
+  return (
+    <Suspense fallback={<div className="card">Loading mapping configuration...</div>}>
+      <MappingConfigurePageContent />
+    </Suspense>
   );
 }

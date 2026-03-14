@@ -1,3 +1,0 @@
-contractRole,currency,initialExchangeDate,maturityDate,notionalPrincipal,nominalInterestRate,cycleOfInterestPayment,dayCountConvention
-RPA,USD,01-01-25,01-01-28,1000000,6,Annual,A_365
-RPL,EUR,2025-01-15,2028-06-15,500000,4.5%,P6M,A_360
