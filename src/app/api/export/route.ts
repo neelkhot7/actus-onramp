@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { mapRowToPamAttributes, normalizeDate, normalizeInterestRate } from "@/lib/actus/pam";
-import { validatePam, validatePamForActusNative } from "@/lib/validation";
+import { PamAttributeKey, mapRowToPamAttributes, normalizePamAttributes } from "@/lib/actus/pam";
+import { mapOptionalPamAttributes, normalizeOptionalPamAttributes } from "@/lib/actus/optionalAttributes";
+import { ValidationIssue, validatePam, validatePamForActusNative, validatePamOptionalAttributes } from "@/lib/validation";
 import { exportPamContract, ExportMode } from "@/lib/actus/export";
 import { createActusContract, getMappingById, getUpload } from "@/lib/persistence";
 
@@ -35,86 +36,109 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Upload or mapping not found" }, { status: 404 });
   }
 
-  const sampleRow = upload.sampleRows[0] ?? {};
-  const mapped = mapRowToPamAttributes(sampleRow, mapping.attributeMappings);
-  const normalized = normalizeMappedAttributes(mapped, exportMode);
+  const rows = upload.sampleRows ?? [];
+  const exportTimestamp = Date.now();
+  const contracts: Record<string, unknown>[] = [];
+  const validationErrors: PortfolioValidationError[] = [];
 
-  // Choose validation based on export mode
-  let issues;
-  if (exportMode === "actus-native") {
-    issues = validatePamForActusNative(normalized);
-  } else {
-    issues = validatePam(normalized);
-  }
-
-  if (issues.length > 0) {
-    return NextResponse.json(
-      { error: "Validation errors", validation: { ok: false, errors: issues } },
-      { status: 422 }
-    );
-  }
-
-  try {
-    // Export in requested mode
-    const payload = exportPamContract(normalized as Record<string, string>, exportMode);
-    const contractId = crypto.randomUUID();
-
-    await createActusContract({
-      id: contractId,
-      uploadId,
-      mappingId,
-      contractType: "PAM",
-      payload: payload as unknown as Record<string, unknown>,
+  for (const [index, row] of rows.entries()) {
+    const mapped = mapRowToPamAttributes(row, mapping.attributeMappings);
+    const mappedOptional = mapOptionalPamAttributes(row, mapping.optionalMappings);
+    const normalized = normalizePamAttributes(mapped, {
+      actusNativeDates: exportMode === "actus-native",
+    });
+    const normalizedOptional = normalizeOptionalPamAttributes(mappedOptional, {
+      actusNativeDates: exportMode === "actus-native",
     });
 
-    return NextResponse.json({ 
-      contractId, 
-      payload,
-      exportMode,
-      message: exportMode === "actus-native" 
-        ? "Contract exported in ACTUS native format (ACTUS Service compatible)"
-        : "Contract exported in simple human-readable format",
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json(
-      { error: `Export failed: ${message}` },
-      { status: 400 }
-    );
-  }
-}
+    const issues = exportMode === "actus-native"
+      ? validatePamForActusNative(normalized)
+      : validatePam(normalized);
+    const optionalWarnings = validatePamOptionalAttributes(normalizedOptional);
 
-function normalizeMappedAttributes(
-  attributes: Partial<Record<string, string>>,
-  exportMode: ExportMode
-): Partial<Record<string, string>> {
-  const normalized: Partial<Record<string, string>> = { ...attributes };
+    if (issues.length > 0) {
+      validationErrors.push({
+        rowIndex: index + 1,
+        contractIdentifier: buildPortfolioContractIdentifier(
+          normalized.contractType ?? "PAM",
+          normalized.contractRole ?? "UNKNOWN",
+          exportTimestamp,
+          index + 1
+        ),
+        errors: issues,
+        warnings: optionalWarnings,
+      });
+      continue;
+    }
 
-  if (attributes.initialExchangeDate) {
-    const normalizedDate = normalizeDate(attributes.initialExchangeDate);
-    normalized.initialExchangeDate = exportMode === "actus-native"
-      ? toActusTimestamp(normalizedDate)
-      : normalizedDate;
-  }
+    try {
+      const contractIdentifier = buildPortfolioContractIdentifier(
+        normalized.contractType ?? "PAM",
+        normalized.contractRole ?? "UNKNOWN",
+        exportTimestamp,
+        index + 1
+      );
+      const payload = exportPamContract(
+        normalized as Record<PamAttributeKey, string>,
+        exportMode,
+        contractIdentifier
+      );
+      const payloadWithOptional = {
+        ...payload,
+        ...normalizedOptional,
+      };
 
-  if (attributes.maturityDate) {
-    const normalizedDate = normalizeDate(attributes.maturityDate);
-    normalized.maturityDate = exportMode === "actus-native"
-      ? toActusTimestamp(normalizedDate)
-      : normalizedDate;
-  }
+      await createActusContract({
+        id: crypto.randomUUID(),
+        uploadId,
+        mappingId,
+        contractType: "PAM",
+        payload: payloadWithOptional as Record<string, unknown>,
+      });
 
-  if (attributes.nominalInterestRate) {
-    const normalizedRate = normalizeInterestRate(attributes.nominalInterestRate);
-    if (normalizedRate) {
-      normalized.nominalInterestRate = normalizedRate;
+      contracts.push(payloadWithOptional);
+    } catch (err) {
+      validationErrors.push({
+        rowIndex: index + 1,
+        contractIdentifier: buildPortfolioContractIdentifier(
+          normalized.contractType ?? "PAM",
+          normalized.contractRole ?? "UNKNOWN",
+          exportTimestamp,
+          index + 1
+        ),
+        errors: [{
+          field: "contractType",
+          message: err instanceof Error ? err.message : "Unknown export error",
+        }],
+        warnings: optionalWarnings,
+      });
     }
   }
 
-  return normalized;
+  return NextResponse.json({
+    contractsGenerated: contracts.length,
+    validationErrors,
+    contracts,
+    exportMode,
+    message:
+      exportMode === "actus-native"
+        ? "Portfolio exported in ACTUS native format (ACTUS Service compatible)"
+        : "Portfolio exported in simple human-readable format",
+  });
 }
 
-function toActusTimestamp(dateStr: string): string {
-  if (!dateStr) return "";
-  return dateStr.includes("T") ? dateStr : `${dateStr}T00:00:00`;
+type PortfolioValidationError = {
+  rowIndex: number;
+  contractIdentifier: string;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+};
+
+function buildPortfolioContractIdentifier(
+  contractType: string,
+  contractRole: string,
+  exportTimestamp: number,
+  rowIndex: number
+): string {
+  return `${contractType}_${contractRole}_${exportTimestamp}_${rowIndex}`;
 }

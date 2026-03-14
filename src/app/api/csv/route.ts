@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   const sampleRows = records.slice(0, 5);
   const uploadId = crypto.randomUUID();
 
-  await createUpload({ id: uploadId, filename: file.name ?? "upload.csv", columns, sampleRows });
+  await createUpload({ id: uploadId, filename: file.name ?? "upload.csv", columns, sampleRows: records });
 
   return NextResponse.json({ uploadId, columns, sampleRows });
 }
@@ -39,5 +39,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Upload not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ uploadId: upload.id, columns: upload.columns, sampleRows: upload.sampleRows });
+  return NextResponse.json({
+    uploadId: upload.id,
+    columns: upload.columns,
+    sampleRows: upload.sampleRows.slice(0, 5),
+  });
 }

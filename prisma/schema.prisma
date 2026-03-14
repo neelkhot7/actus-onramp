@@ -23,6 +23,7 @@ model MappingConfig {
   uploadId           String
   contractType       String
   attributeMappings  Json
+  optionalMappings   Json            @default("{}")
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
   upload             Upload          @relation(fields: [uploadId], references: [id])

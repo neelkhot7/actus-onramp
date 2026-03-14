@@ -180,6 +180,17 @@ export function normalizeDate(dateStr: string): string {
 export const validDayCountConventions = ["A_365", "A_360", "30E_360", "30_360"];
 export const defaultDayCountConvention = "A_365";
 
+const strongNotionalPatterns: RegExp[] = [
+  /\bnotional\s*(principal|amount|amt)?\b/i,
+  /\bprincipal\s*(amount|amt)?\b/i,
+  /\bloan\s*(amount|amt)\b/i,
+  /\bloan\b.*\b(principal|amount|amt)\b/i,
+  /\b(principal|amount|amt)\b.*\bloan\b/i,
+  /\boutstanding\s*(principal|amount|amt)?\b/i,
+];
+
+const weakNotionalExclusionPattern = /\b(id|code|number|no|status|type|date|name)\b/i;
+
 export function suggestPamMapping(columns: string[]): PamMapping {
   const mapping: PamMapping = { contractType: "PAM", dayCountConvention: defaultDayCountConvention };
   const lowered = columns.map((c) => c.toLowerCase());
@@ -187,6 +198,16 @@ export function suggestPamMapping(columns: string[]): PamMapping {
 
   pamRequiredAttributes.forEach((attr) => {
     if (attr.key === "contractType" || attr.key === "dayCountConvention") return;
+
+    if (attr.key === "notionalPrincipal") {
+      const preferredIndex = findPreferredNotionalPrincipalColumn(columns, lowered, usedColumns);
+      if (preferredIndex >= 0) {
+        mapping[attr.key] = columns[preferredIndex];
+        usedColumns.add(columns[preferredIndex]);
+        return;
+      }
+    }
+
     const hints = keywordHints[attr.key] ?? [];
     const matchIndex = lowered.findIndex((col, idx) => {
       if (usedColumns.has(columns[idx])) return false;
@@ -199,6 +220,50 @@ export function suggestPamMapping(columns: string[]): PamMapping {
   });
 
   return mapping;
+}
+
+function findPreferredNotionalPrincipalColumn(
+  columns: string[],
+  lowered: string[],
+  usedColumns: Set<string>
+): number {
+  for (let i = 0; i < columns.length; i += 1) {
+    if (usedColumns.has(columns[i])) {
+      continue;
+    }
+    if (strongNotionalPatterns.some((pattern) => pattern.test(columns[i]))) {
+      return i;
+    }
+  }
+
+  let bestIndex = -1;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  for (let i = 0; i < lowered.length; i += 1) {
+    if (usedColumns.has(columns[i])) {
+      continue;
+    }
+
+    const header = lowered[i];
+    let score = 0;
+
+    if (header.includes("notional")) score += 6;
+    if (header.includes("principal")) score += 6;
+    if (header.includes("loan")) score += 4;
+    if (header.includes("amount")) score += 3;
+    if (header.includes("amt")) score += 3;
+
+    if (weakNotionalExclusionPattern.test(header)) {
+      score -= 5;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+    }
+  }
+
+  return bestScore > 0 ? bestIndex : -1;
 }
 
 export function mapRowToPamAttributes(
@@ -234,12 +299,58 @@ export function mapRowToPamAttributes(
   return result;
 }
 
+export function normalizePamAttributes(
+  attributes: Partial<Record<PamAttributeKey, string>>,
+  options?: { actusNativeDates?: boolean }
+): Partial<Record<PamAttributeKey, string>> {
+  const normalized: Partial<Record<PamAttributeKey, string>> = { ...attributes };
+  const useActusNativeDates = options?.actusNativeDates ?? false;
+
+  if (attributes.initialExchangeDate) {
+    const normalizedDate = normalizeDate(attributes.initialExchangeDate);
+    normalized.initialExchangeDate = useActusNativeDates
+      ? toActusTimestamp(normalizedDate)
+      : normalizedDate;
+  }
+
+  if (attributes.maturityDate) {
+    const normalizedDate = normalizeDate(attributes.maturityDate);
+    normalized.maturityDate = useActusNativeDates
+      ? toActusTimestamp(normalizedDate)
+      : normalizedDate;
+  }
+
+  if (attributes.nominalInterestRate) {
+    const normalizedRate = normalizeInterestRate(attributes.nominalInterestRate);
+    if (normalizedRate) {
+      normalized.nominalInterestRate = normalizedRate;
+    }
+  }
+
+  if (attributes.cycleOfInterestPayment) {
+    const normalizedCycle = normalizeInterestCycle(attributes.cycleOfInterestPayment);
+    if (normalizedCycle) {
+      normalized.cycleOfInterestPayment = normalizedCycle;
+    }
+  }
+
+  return normalized;
+}
+
+function toActusTimestamp(dateStr: string): string {
+  if (!dateStr) return "";
+  return dateStr.includes("T") ? dateStr : `${dateStr}T00:00:00`;
+}
+
 function cleanNumeric(value: string): string {
   if (!value) return value;
   return value.replace(/,/g, "").replace(/%/g, "").trim();
 }
 
-export function buildPamContract(attributes: Record<PamAttributeKey, string>) {
+export function buildPamContract(
+  attributes: Record<PamAttributeKey, string>,
+  contractId?: string
+) {
   // Normalize dates to ISO-8601
   const initialExchangeDate = normalizeDate(attributes.initialExchangeDate);
   const maturityDate = normalizeDate(attributes.maturityDate);
@@ -263,7 +374,7 @@ export function buildPamContract(attributes: Record<PamAttributeKey, string>) {
     : defaultDayCountConvention;
 
   // Generate contract identifier if not provided
-  const contractIdentifier = `PAM_${attributes.contractRole}_${Date.now()}`;
+  const contractIdentifier = contractId || `PAM_${attributes.contractRole}_${Date.now()}`;
 
   return {
     contractIdentifier,

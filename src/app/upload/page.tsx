@@ -49,11 +49,6 @@ export default function UploadPage() {
             <h2>Step 1: Upload CSV</h2>
             <p className="text-sm">Choose a CSV file containing your contract data. The system will parse headers and show a preview.</p>
           </div>
-          {result?.uploadId && (
-            <Link className="button" href={`/mapping?uploadId=${result.uploadId}`}>
-              Next: Select Contract Type
-            </Link>
-          )}
         </div>
         <form className="stack gap-md" onSubmit={handleSubmit}>
           <div>
@@ -100,12 +95,12 @@ export default function UploadPage() {
               </tbody>
             </table>
           </div>
-          <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", gap: "12px", justifyContent: "space-between" }}>
             <Link className="button secondary" href="/upload">
               Choose Different File
             </Link>
             <Link className="button" href={`/mapping?uploadId=${result.uploadId}`}>
-              Continue to Mapping →
+              Continue to Select Contract Types →
             </Link>
           </div>
         </div>

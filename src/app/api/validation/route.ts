@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { mapRowToPamAttributes } from "@/lib/actus/pam";
-import { validatePam } from "@/lib/validation";
+import { mapRowToPamAttributes, normalizePamAttributes } from "@/lib/actus/pam";
+import { mapOptionalPamAttributes, normalizeOptionalPamAttributes } from "@/lib/actus/optionalAttributes";
+import { validatePam, validatePamOptionalAttributes } from "@/lib/validation";
 import { getMappingById, getUpload } from "@/lib/persistence";
 
 export const runtime = "nodejs";
@@ -30,7 +31,19 @@ export async function POST(req: NextRequest) {
 
   const sampleRow = upload.sampleRows[0];
   const mapped = mapRowToPamAttributes(sampleRow ?? {}, mapping.attributeMappings);
-  const errors = validatePam(mapped);
+  const normalizedMapped = normalizePamAttributes(mapped);
+  const mappedOptional = mapOptionalPamAttributes(sampleRow ?? {}, mapping.optionalMappings);
+  const normalizedOptional = normalizeOptionalPamAttributes(mappedOptional);
+  const errors = validatePam(normalizedMapped);
+  const warnings = validatePamOptionalAttributes(normalizedOptional);
 
-  return NextResponse.json({ ok: errors.length === 0, errors, mappedAttributes: mapped });
+  return NextResponse.json({
+    ok: errors.length === 0,
+    errors,
+    warnings,
+    mappedAttributes: {
+      ...normalizedMapped,
+      ...normalizedOptional,
+    },
+  });
 }

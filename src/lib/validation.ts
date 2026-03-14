@@ -5,6 +5,12 @@ import {
   normalizeInterestCycle,
 } from "./actus/pam";
 import {
+  PamOptionalAttributeKey,
+  PAM_OPTIONAL_BUSINESS_DAY_CONVENTIONS,
+  PAM_OPTIONAL_DATE_ATTRIBUTES,
+  PAM_OPTIONAL_NUMERIC_ATTRIBUTES,
+} from "./actus/optionalAttributes";
+import {
   convertDayCountConvention,
   convertInterestPaymentCycle,
   validateContractRole,
@@ -37,7 +43,7 @@ function isNumber(value: string): boolean {
   return !Number.isNaN(Number(cleaned));
 }
 
-export type ValidationIssue = { field: PamAttributeKey; message: string };
+export type ValidationIssue = { field: PamAttributeKey | PamOptionalAttributeKey; message: string };
 
 export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>): ValidationIssue[] {
   const errors: ValidationIssue[] = [];
@@ -117,6 +123,41 @@ export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>
   }
 
   return errors;
+}
+
+export function validatePamOptionalAttributes(
+  attributes: Partial<Record<PamOptionalAttributeKey, string>>
+): ValidationIssue[] {
+  const warnings: ValidationIssue[] = [];
+
+  Object.entries(attributes).forEach(([rawField, rawValue]) => {
+    const value = (rawValue ?? "").toString().trim();
+    if (!value) {
+      return;
+    }
+
+    const field = rawField as PamOptionalAttributeKey;
+    if (PAM_OPTIONAL_NUMERIC_ATTRIBUTES.has(field) && !isNumber(value)) {
+      warnings.push({ field, message: `${field} should be numeric when provided.` });
+    }
+
+    if (PAM_OPTIONAL_DATE_ATTRIBUTES.has(field) && !isValidDate(value)) {
+      warnings.push({ field, message: `${field} should be ISO 8601 when provided.` });
+    }
+
+    if (
+      field === "businessDayConvention" &&
+      !PAM_OPTIONAL_BUSINESS_DAY_CONVENTIONS.has(value.toUpperCase())
+    ) {
+      warnings.push({
+        field,
+        message:
+          "businessDayConvention should be one of: NOS, SCF, SCMF, CSF, CSMF, SCP, SCMP, CSP, CSMP.",
+      });
+    }
+  });
+
+  return warnings;
 }
 
 /**

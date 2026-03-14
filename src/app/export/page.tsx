@@ -10,15 +10,23 @@ import type { ExportMode } from "@/lib/actus/export";
 export const dynamic = "force-dynamic";
 
 type ExportResponse = {
-  contractId: string;
-  payload: Record<string, unknown>;
+  contractsGenerated: number;
+  validationErrors: PortfolioValidationError[];
+  contracts: Record<string, unknown>[];
   exportMode?: ExportMode;
   message?: string;
 };
 
 type ValidationResponse = {
   ok: boolean;
-  errors: { field: PamAttributeKey; message: string }[];
+  errors: { field: string; message: string }[];
+};
+
+type PortfolioValidationError = {
+  rowIndex: number;
+  contractIdentifier: string;
+  errors: { field: string; message: string }[];
+  warnings?: { field: string; message: string }[];
 };
 
 export default function ExportPage() {
@@ -34,6 +42,8 @@ export default function ExportPage() {
   const [validationResult, setValidationResult] = useState<ValidationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [downloadFileName, setDownloadFileName] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
 
   const isPreviewOnly = contractType !== "PAM";
   const previewTooltip =
@@ -100,6 +110,7 @@ export default function ExportPage() {
     if (exportMode === "simple") {
       setExportResult(primary.data);
       setSimpleExport(primary.data);
+      setDownloadFileName(buildPortfolioFileName(contractType, primary.data.exportMode));
       setLoading(false);
       return;
     }
@@ -118,18 +129,26 @@ export default function ExportPage() {
 
     setSimpleExport(simple.data);
     setExportResult(primary.data);
+    setDownloadFileName(buildPortfolioFileName(contractType, primary.data.exportMode));
     setLoading(false);
   };
 
   const downloadJson = () => {
     if (!exportResult) return;
-    const blob = new Blob([JSON.stringify(exportResult.payload, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(buildPortfolioPayload(exportResult), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${exportResult.contractId}.json`;
+    link.download = normalizeDownloadFileName(downloadFileName, buildPortfolioFileName(contractType, exportResult.exportMode));
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const copyToClipboard = async () => {
+    if (!exportResult) return;
+    await navigator.clipboard.writeText(JSON.stringify(buildPortfolioPayload(exportResult), null, 2));
+    setCopyState("copied");
+    window.setTimeout(() => setCopyState("idle"), 1500);
   };
 
   return (
@@ -149,7 +168,7 @@ export default function ExportPage() {
                 <span className="badge">ACTUS Native</span>
               )}
             </div>
-            <div className="radio-group">
+            <div className="radio-group export-mode-grid">
               <label className="radio-option">
                 <input
                   type="radio"
@@ -229,31 +248,85 @@ export default function ExportPage() {
           <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "12px" }}>
             <div style={{ fontSize: "24px" }}>✓</div>
             <div>
-              <h3 style={{ color: "var(--success)", margin: 0 }}>Contract Generated</h3>
-              <p className="text-sm" style={{ margin: "4px 0 0 0" }}>Contract ID: <code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{exportResult.contractId}</code></p>
+              <h3 style={{ color: "var(--success)", margin: 0 }}>Portfolio Generated</h3>
+              <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
+                Contracts generated: <strong>{exportResult.contractsGenerated}</strong>
+              </p>
+              <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
+                Rows skipped: <strong>{exportResult.validationErrors.length}</strong>
+              </p>
               <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
                 Export Mode: <strong>{exportMode === "actus-native" ? "ACTUS Native" : "Simple"}</strong>
               </p>
             </div>
           </div>
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+            <div className="stack" style={{ gap: "6px", minWidth: "260px", flex: "1 1 260px" }}>
+              <label htmlFor="download-file-name" style={{ marginBottom: 0 }}>
+                File name
+              </label>
+              <input
+                id="download-file-name"
+                type="text"
+                value={downloadFileName}
+                onChange={(e) => setDownloadFileName(e.target.value)}
+                placeholder={buildPortfolioFileName(contractType, exportResult.exportMode)}
+              />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "space-between", width: "100%" }}>
             <button className="button" onClick={downloadJson}>
               📥 Download JSON
             </button>
             <button
-              className="button secondary"
-              onClick={() => navigator.clipboard.writeText(JSON.stringify(exportResult.payload, null, 2))}
+              className={`button secondary ${copyState === "copied" ? "copied-feedback" : ""}`}
+              onClick={copyToClipboard}
             >
-              📋 Copy to Clipboard
+              {copyState === "copied" ? "✓ Copied" : "📋 Copy to Clipboard"}
             </button>
           </div>
           <p className="text-sm">This ACTUS-compliant JSON is ready for the ACTUS Service.</p>
         </div>
       )}
 
+      {exportResult && exportResult.validationErrors.length > 0 && (
+        <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+          <h3 style={{ color: "var(--warning)", margin: 0 }}>Skipped Rows</h3>
+          <p className="text-sm" style={{ margin: 0 }}>
+            Invalid rows were skipped and did not block generation of valid contracts.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {exportResult.validationErrors.map((validationError) => (
+              <div
+                key={`${validationError.rowIndex}-${validationError.contractIdentifier}`}
+                style={{
+                  padding: "12px",
+                  background: "rgba(234, 88, 12, 0.08)",
+                  border: "1px solid rgba(234, 88, 12, 0.25)",
+                  borderRadius: "8px",
+                  fontSize: "14px",
+                }}
+              >
+                <strong>Row {validationError.rowIndex}</strong>
+                <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                  {validationError.contractIdentifier}
+                </div>
+                <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {validationError.errors.map((err, index) => (
+                    <div key={`${validationError.rowIndex}-${err.field}-${index}`}>
+                      <strong>{err.field}:</strong> {err.message}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {exportResult && (
         <div className="card stack gap-md">
-          <h3>Generated Contract (JSON)</h3>
+          <h3>Generated Portfolio (JSON)</h3>
           <pre
             style={{
               background: "#0f172a",
@@ -267,7 +340,7 @@ export default function ExportPage() {
               overflowY: "auto",
             }}
           >
-            {JSON.stringify(exportResult.payload, null, 2)}
+            {JSON.stringify(buildPortfolioPayload(exportResult), null, 2)}
           </pre>
         </div>
       )}
@@ -306,7 +379,7 @@ export default function ExportPage() {
                   overflowY: "auto",
                 }}
               >
-                {JSON.stringify(simpleExport.payload, null, 2)}
+                {JSON.stringify(buildPortfolioPayload(simpleExport), null, 2)}
               </pre>
             </div>
             <div className="stack" style={{ gap: "10px" }}>
@@ -324,7 +397,7 @@ export default function ExportPage() {
                   overflowY: "auto",
                 }}
               >
-                {JSON.stringify(nativeExport.payload, null, 2)}
+                {JSON.stringify(buildPortfolioPayload(nativeExport), null, 2)}
               </pre>
             </div>
           </div>
@@ -340,13 +413,38 @@ export default function ExportPage() {
             <li>The contract will be validated and processed according to ACTUS rules</li>
             <li>Access the results from the ACTUS dashboard</li>
           </ul>
-          <div style={{ display: "flex", gap: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
             <Link className="button" href="/upload">
               ← Upload Another File
+            </Link>
+            <Link className="button secondary" href="/">
+              Return to Home
             </Link>
           </div>
         </div>
       )}
     </div>
   );
+}
+
+function normalizeDownloadFileName(fileName: string, fallbackFileName: string): string {
+  const trimmed = fileName.trim();
+  if (!trimmed) {
+    return fallbackFileName;
+  }
+
+  const sanitized = trimmed.replace(/[\\/:*?"<>|]/g, "-");
+  return sanitized.toLowerCase().endsWith(".json") ? sanitized : `${sanitized}.json`;
+}
+
+function buildPortfolioPayload(exportResult: ExportResponse): { contracts: Record<string, unknown>[] } {
+  return {
+    contracts: exportResult.contracts,
+  };
+}
+
+function buildPortfolioFileName(contractType: string, exportMode?: ExportMode): string {
+  const normalizedContractType = (contractType || "portfolio").toLowerCase();
+  const normalizedMode = exportMode === "actus-native" ? "actus-native" : "simple";
+  return `${normalizedContractType}-portfolio-${normalizedMode}.json`;
 }

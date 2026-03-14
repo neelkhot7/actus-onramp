@@ -3,14 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
-import { PamAttributeKey, pamRequiredAttributes } from "@/lib/actus/pam";
+import { pamRequiredAttributes } from "@/lib/actus/pam";
+import { PamOptionalMappings } from "@/lib/actus/optionalAttributes";
 
 // Skip static generation for this page since it uses query parameters
 export const dynamic = "force-dynamic";
 
 type ValidationResponse = {
   ok: boolean;
-  errors: { field: PamAttributeKey; message: string }[];
+  errors: { field: string; message: string }[];
+  warnings?: { field: string; message: string }[];
   mappedAttributes?: Record<string, string>;
 };
 
@@ -22,6 +24,7 @@ type UploadPayload = {
 
 type MappingPayload = {
   attributeMappings: Record<string, string>;
+  optionalMappings?: PamOptionalMappings;
 };
 
 export default function ValidatePage() {
@@ -93,6 +96,7 @@ export default function ValidatePage() {
   };
 
   const errors = result?.errors ?? [];
+  const warnings = result?.warnings ?? [];
 
   return (
     <div className="stack gap-md">
@@ -164,6 +168,31 @@ export default function ValidatePage() {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+          <h3 style={{ color: "var(--warning)", margin: 0 }}>Optional Attribute Warnings</h3>
+          <p className="text-sm" style={{ margin: 0 }}>
+            These warnings do not block export. Only explicitly mapped values are exported.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {warnings.map((warning, index) => (
+              <div
+                key={`${warning.field}-${index}`}
+                style={{
+                  padding: "10px 12px",
+                  background: "rgba(234, 88, 12, 0.08)",
+                  border: "1px solid rgba(234, 88, 12, 0.25)",
+                  borderRadius: "8px",
+                  fontSize: "14px",
+                }}
+              >
+                <strong>{warning.field}:</strong> {warning.message}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
