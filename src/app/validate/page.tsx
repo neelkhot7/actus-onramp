@@ -144,13 +144,7 @@ function ValidatePageContent() {
                 <Link className="button" href={nextMappingHref}>
                   Next: Map File {currentQueueIndex + 2} →
                 </Link>
-              ) : (
-                exportHref && (
-                  <Link className="button" href={exportHref}>
-                    Next: Export →
-                  </Link>
-                )
-              )
+              ) : null
             ) : (
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {nextMappingHref && (
@@ -160,23 +154,37 @@ function ValidatePageContent() {
                 )}
                 {exportHref && isLastFileInQueue && (
                   <Link className="button" href={exportHref}>
-                    Continue with Validated Files →
+                    Continue with Validated Rows →
                   </Link>
                 )}
               </div>
             )
           )}
         </div>
-        <div title={isPreviewOnly ? previewTooltip : undefined}>
-          <button
-            className="button"
-            onClick={runValidation}
-            disabled={loading || isPreviewOnly}
-            style={{ width: "100%" }}
-          >
-            {isPreviewOnly ? "Validation Disabled (Preview Only)" : loading ? "Running Validation..." : "Validate Data"}
-          </button>
-        </div>
+        {result?.ok ? (
+          nextMappingHref ? (
+            <Link className="button" href={nextMappingHref} style={{ width: "100%", textAlign: "center" }}>
+              Continue to Next File Mapping →
+            </Link>
+          ) : (
+            exportHref && (
+              <Link className="button" href={exportHref} style={{ width: "100%", textAlign: "center" }}>
+                Continue to Export →
+              </Link>
+            )
+          )
+        ) : (
+          <div title={isPreviewOnly ? previewTooltip : undefined}>
+            <button
+              className="button"
+              onClick={runValidation}
+              disabled={loading || isPreviewOnly}
+              style={{ width: "100%" }}
+            >
+              {isPreviewOnly ? "Validation Disabled (Preview Only)" : loading ? "Running Validation..." : "Validate Data"}
+            </button>
+          </div>
+        )}
         {loading && (
           <WorkflowProgress
             activeStage="validation"
@@ -312,7 +320,16 @@ function ValidatePageContent() {
       )}
 
       {warnings.length > 0 && (
-        <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+        <div
+          className="card stack gap-md"
+          style={{
+            borderColor: "var(--warning)",
+            background: "rgba(234, 88, 12, 0.06)",
+            ...(isWarningsExpanded
+              ? { height: "750px", maxHeight: "750px", overflow: "hidden" }
+              : {}),
+          }}
+        >
           <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
             <h3 style={{ color: "var(--warning)", margin: 0 }}>Warnings ({warnings.length})</h3>
             <button
@@ -327,7 +344,7 @@ function ValidatePageContent() {
             These warnings do not block export. They highlight defaulted or optional values.
           </p>
           {isWarningsExpanded && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", maxHeight: "570px", paddingRight: "4px" }}>
               {warnings.map((warning, index) => (
                 <div
                   key={`${warning.field}-${index}`}

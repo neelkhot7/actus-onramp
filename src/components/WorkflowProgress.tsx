@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 
-type WorkflowStage = "upload" | "mapping" | "validation" | "json";
+type WorkflowStage = "upload" | "mapping" | "validation" | "json" | "simulation";
 
 type WorkflowProgressProps = {
   activeStage: WorkflowStage;
@@ -16,6 +16,7 @@ const stageLabelMap: Record<WorkflowStage, string> = {
   mapping: "Saving mapping",
   validation: "Running validation",
   json: "Generating JSON",
+  simulation: "Running simulation",
 };
 
 export default function WorkflowProgress({

@@ -126,6 +126,16 @@ curl -X POST http://localhost:3000/api/export \
     "mappingId": "...",
     "mode": "actus-native"
   }'
+
+# ACTUS Native export + immediate simulation via /eventsBatch
+curl -X POST http://localhost:3000/api/export \
+  -H "Content-Type: application/json" \
+  -d '{
+    "uploadId": "...",
+    "mappingId": "...",
+    "mode": "actus-native",
+    "simulate": true
+  }'
 ```
 
 ### Validation in ACTUS Native Mode

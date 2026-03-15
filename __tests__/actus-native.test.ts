@@ -132,21 +132,21 @@ describe("ACTUS Native Date Formatting", () => {
 
 describe("ACTUS Native Number Formatting", () => {
   test("should preserve numeric strings as-is", () => {
-    expect(formatActusNumber("1000000")).toBe("1000000");
-    expect(formatActusNumber("0.06")).toBe("0.06");
+    expect(formatActusNumber("1000000")).toBe(1000000);
+    expect(formatActusNumber("0.06")).toBe(0.06);
   });
 
   test("should remove commas from numeric strings", () => {
-    expect(formatActusNumber("1,000,000")).toBe("1000000");
+    expect(formatActusNumber("1,000,000")).toBe(1000000);
   });
 
   test("should remove percentage signs", () => {
-    expect(formatActusNumber("6%")).toBe("6");
+    expect(formatActusNumber("6%")).toBe(6);
   });
 
   test("should handle numeric values", () => {
-    expect(formatActusNumber(1000000)).toBe("1000000");
-    expect(formatActusNumber(0.06)).toBe("0.06");
+    expect(formatActusNumber(1000000)).toBe(1000000);
+    expect(formatActusNumber(0.06)).toBe(0.06);
   });
 
   test("should reject invalid numbers", () => {
@@ -158,14 +158,14 @@ describe("ACTUS Native PAM Contract Building", () => {
   test("should build valid ACTUS native contract", () => {
     const contract = buildActusNativePamContract(validPamAttributes, "TEST_ID_123");
 
-    expect(contract.contractIdentifier).toBe("TEST_ID_123");
+    expect(contract.contractID).toBe("TEST_ID_123");
     expect(contract.contractType).toBe("PAM");
     expect(contract.contractRole).toBe("RPA");
     expect(contract.currency).toBe("USD");
     expect(contract.initialExchangeDate).toBe("2025-01-01T00:00:00");
     expect(contract.maturityDate).toBe("2028-01-01T00:00:00");
-    expect(contract.notionalPrincipal).toBe("1000000");
-    expect(contract.nominalInterestRate).toBe("0.06");
+    expect(contract.notionalPrincipal).toBe(1000000);
+    expect(contract.nominalInterestRate).toBe(0.06);
     expect(contract.dayCountConvention).toBe("A365");
     expect(contract.cycleOfInterestPayment).toBe("P1YL0");
   });
@@ -186,12 +186,10 @@ describe("ACTUS Native PAM Contract Building", () => {
     );
   });
 
-  test("should add metadata", () => {
+  test("should not add metadata", () => {
     const contract = buildActusNativePamContract(validPamAttributes);
 
-    expect(contract.metadata).toBeDefined();
-    expect(contract.metadata?.exportMode).toBe("actus-native");
-    expect(contract.metadata?.source).toBe("actus-onramp");
+    expect((contract as unknown as { metadata?: unknown }).metadata).toBeUndefined();
   });
 
   test("should reject missing required fields", () => {
@@ -228,16 +226,16 @@ describe("ACTUS Native Contract Validation", () => {
 
   test("should reject contract with missing mandatory fields", () => {
     const incomplete: any = buildActusNativePamContract(validPamAttributes);
-    delete incomplete.contractIdentifier;
+    delete incomplete.contractID;
 
     expect(() => validateActusNativePamContract(incomplete)).toThrow();
   });
 
-  test("should ensure numeric values are strings", () => {
+  test("should ensure numeric values are numbers", () => {
     const contract = buildActusNativePamContract(validPamAttributes);
 
-    expect(typeof contract.notionalPrincipal).toBe("string");
-    expect(typeof contract.nominalInterestRate).toBe("string");
+    expect(typeof contract.notionalPrincipal).toBe("number");
+    expect(typeof contract.nominalInterestRate).toBe("number");
   });
 });
 
@@ -257,7 +255,7 @@ describe("Export Mode Dispatcher", () => {
     ) as ActusNativePamContract;
 
     expect(native.contractType).toBe("PAM");
-    expect(typeof native.notionalPrincipal).toBe("string"); // string
+    expect(typeof native.notionalPrincipal).toBe("number"); // number
     expect(native.initialExchangeDate).includes("T"); // full timestamp
     expect(native.dayCountConvention).toBe("A365"); // ACTUS native
   });
@@ -276,7 +274,7 @@ describe("ACTUS GitHub Test Suite Compatibility", () => {
     // Check that structure matches ACTUS GitHub test files
     const keys = Object.keys(contract);
     const mandatoryKeys = [
-      "contractIdentifier",
+      "contractID",
       "contractType",
       "contractRole",
       "currency",
@@ -303,11 +301,11 @@ describe("ACTUS GitHub Test Suite Compatibility", () => {
     expect(contract.maturityDate).toMatch(dateRegex);
   });
 
-  test("numeric values should be strings", () => {
+  test("numeric values should be numbers", () => {
     const contract = buildActusNativePamContract(validPamAttributes);
 
-    expect(typeof contract.notionalPrincipal).toBe("string");
-    expect(typeof contract.nominalInterestRate).toBe("string");
+    expect(typeof contract.notionalPrincipal).toBe("number");
+    expect(typeof contract.nominalInterestRate).toBe("number");
   });
 
   test("enum values should use ACTUS native format", () => {

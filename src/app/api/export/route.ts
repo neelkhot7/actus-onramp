@@ -9,9 +9,12 @@ import {
 } from "@/lib/actus/pam";
 import {
   DEFAULT_CALENDAR,
+  PAM_OPTIONAL_NUMERIC_ATTRIBUTES,
   mapOptionalPamAttributes,
   normalizeOptionalPamAttributes,
+  PamOptionalAttributeKey,
 } from "@/lib/actus/optionalAttributes";
+import { ActusNativePamContract } from "@/lib/actus/pam-native";
 import { ValidationIssue, validatePam, validatePamForActusNative, validatePamOptionalAttributes } from "@/lib/validation";
 import { exportPamContract, ExportMode } from "@/lib/actus/export";
 import { buildPortfolioCashflowSummary } from "@/lib/portfolioCashflows";
@@ -31,7 +34,7 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { uploadId, mappingId, portfolioId, contractType, mode = "simple" } = body ?? {};
+  const { uploadId, mappingId, portfolioId, contractType, mode = "simple", simulate = false } = body ?? {};
 
   if (!portfolioId && (!uploadId || !mappingId)) {
     return NextResponse.json(
@@ -144,6 +147,10 @@ export async function POST(req: NextRequest) {
   }
 
   const portfolioCashflowSummary = buildPortfolioCashflowSummary(cashflowContracts);
+  const shouldSimulate = Boolean(simulate) && exportMode === "actus-native";
+  const simulation = shouldSimulate
+    ? await runActusNativeSimulation(contracts)
+    : null;
 
   return NextResponse.json({
     portfolioId: resolvedPortfolioId,
@@ -157,6 +164,7 @@ export async function POST(req: NextRequest) {
     contractLineage,
     portfolioCashflowSummary,
     defaultedRows,
+    simulation,
     exportMode,
     message:
       exportMode === "actus-native"
@@ -207,6 +215,33 @@ type DefaultedValueRecord = {
   field: string;
   defaultedTo: string;
   sourceValue: string;
+};
+
+type ActusSimulationEvent = {
+  type: string;
+  time: string;
+  payoff: number;
+  currency: string;
+  nominalValue: number;
+  nominalRate: number;
+  nominalAccrued: number;
+};
+
+type ActusSimulationStream = {
+  contractID: string;
+  status: string;
+  message: string;
+  events: ActusSimulationEvent[];
+};
+
+type ActusSimulationResult = {
+  requested: boolean;
+  endpoint: string;
+  ok: boolean;
+  succeeded: number;
+  failed: number;
+  results: ActusSimulationStream[];
+  error?: string;
 };
 
 function buildPortfolioContractIdentifier(
@@ -304,10 +339,17 @@ async function exportMappedUpload(
         exportMode,
         contractIdentifier
       );
-      const payloadWithOptional = {
-        ...payload,
-        ...normalizedOptional,
-      };
+      const optionalForExport =
+        exportMode === "actus-native"
+          ? coerceOptionalNumericAttributes(normalizedOptional)
+          : normalizedOptional;
+      const payloadWithOptional =
+        exportMode === "actus-native"
+          ? buildActusCeSafePayload(payload as ActusNativePamContract, optionalForExport)
+          : {
+              ...payload,
+              ...optionalForExport,
+            };
 
       // Extract denormalized columns from the built payload for efficient aggregation
       const pwoCurrency = String(
@@ -439,4 +481,149 @@ function buildContractLineageRecord(params: {
     filename: params.filename,
     fields,
   };
+}
+
+function coerceOptionalNumericAttributes(
+  attributes: Partial<Record<PamOptionalAttributeKey, string>>
+): Partial<Record<PamOptionalAttributeKey, string | number>> {
+  const result: Partial<Record<PamOptionalAttributeKey, string | number>> = {
+    ...attributes,
+  };
+
+  for (const key of PAM_OPTIONAL_NUMERIC_ATTRIBUTES) {
+    const raw = attributes[key];
+    if (!raw) {
+      continue;
+    }
+
+    const numeric = parseActusNumber(raw);
+    if (numeric !== null) {
+      result[key] = numeric;
+    }
+  }
+
+  return result;
+}
+
+function parseActusNumber(value: string): number | null {
+  const cleaned = value.replace(/,/g, "").replace(/%/g, "").trim();
+  const parsed = Number.parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function buildActusCeSafePayload(
+  payload: ActusNativePamContract,
+  optional: Partial<Record<PamOptionalAttributeKey, string | number>>
+): Record<string, unknown> {
+  const cePayload: Record<string, unknown> = {
+    contractID: payload.contractID,
+    contractType: payload.contractType,
+    contractRole: payload.contractRole,
+    currency: payload.currency,
+    initialExchangeDate: payload.initialExchangeDate,
+    maturityDate: payload.maturityDate,
+    notionalPrincipal: payload.notionalPrincipal,
+    nominalInterestRate: payload.nominalInterestRate,
+    dayCountConvention: payload.dayCountConvention,
+    cycleOfInterestPayment: payload.cycleOfInterestPayment,
+    cycleAnchorDateOfInterestPayment: payload.cycleAnchorDateOfInterestPayment,
+  };
+
+  // ACTUS RF20 batch simulation expects statusDate to be present for reliable attribute conversion.
+  const statusDate = optional.statusDate;
+  if (typeof statusDate === "string" && statusDate.trim()) {
+    cePayload.statusDate = statusDate;
+  } else if (typeof payload.initialExchangeDate === "string" && payload.initialExchangeDate.trim()) {
+    cePayload.statusDate = payload.initialExchangeDate;
+  }
+
+  return cePayload;
+}
+
+async function runActusNativeSimulation(
+  contracts: Record<string, unknown>[]
+): Promise<ActusSimulationResult> {
+  const baseUrl =
+    process.env.ACTUS_RF20_BASE_URL ??
+    "https://actus-onramp-server-rf20-production.up.railway.app";
+  const endpoint = `${baseUrl.replace(/\/$/, "")}/eventsBatch`;
+
+  if (contracts.length === 0) {
+    return {
+      requested: true,
+      endpoint,
+      ok: true,
+      succeeded: 0,
+      failed: 0,
+      results: [],
+    };
+  }
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contracts,
+        riskFactors: [],
+      }),
+    });
+
+    if (!response.ok) {
+      const body = await response.text();
+      return {
+        requested: true,
+        endpoint,
+        ok: false,
+        succeeded: 0,
+        failed: contracts.length,
+        results: [],
+        error: `ACTUS simulation failed (${response.status}): ${body.slice(0, 240)}`,
+      };
+    }
+
+    const parsed = (await response.json()) as unknown;
+    const results = Array.isArray(parsed)
+      ? parsed.filter(isActusSimulationStream)
+      : [];
+
+    const succeeded = results.filter((entry) => entry.status === "Success").length;
+    const failed = Math.max(results.length - succeeded, 0);
+
+    return {
+      requested: true,
+      endpoint,
+      ok: failed === 0,
+      succeeded,
+      failed,
+      results,
+      ...(results.length === 0
+        ? { error: "ACTUS simulation response did not include result streams." }
+        : {}),
+    };
+  } catch (error) {
+    return {
+      requested: true,
+      endpoint,
+      ok: false,
+      succeeded: 0,
+      failed: contracts.length,
+      results: [],
+      error: error instanceof Error ? error.message : "Unknown simulation error",
+    };
+  }
+}
+
+function isActusSimulationStream(value: unknown): value is ActusSimulationStream {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.contractID === "string" &&
+    typeof candidate.status === "string" &&
+    typeof candidate.message === "string" &&
+    Array.isArray(candidate.events)
+  );
 }
