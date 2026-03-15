@@ -305,7 +305,7 @@ If validation fails:
 2. **System processes your data:**
    - Normalizes dates to ISO-8601
    - Converts numbers to proper types
-   - Generates contract identifier
+   - Generates contract identity key (`contractIdentifier` in simple mode, `contractID` in ACTUS-native mode)
    - Creates ACTUS JSON
 3. **View generated portfolio JSON**
 4. **Download or copy**
@@ -440,7 +440,7 @@ After export, use JSON for:
 3. **Review output before use**
    - Spot-check exported JSON
    - Verify dates, amounts, rates
-   - Ensure contractIdentifier looks reasonable
+   - Ensure contract identity key looks reasonable (`contractIdentifier` for simple, `contractID` for ACTUS-native)
 
 ## Troubleshooting
 

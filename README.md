@@ -1,6 +1,13 @@
 ## ACTUS OnRamp
 
-Reference-grade onboarding for the ACTUS Algorithmic Financial Contracts Use Case Competition. The goal: make it trivial to move real-world contract data into ACTUS, with clarity and auditability—not analytics.
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
+Reference-grade onboarding for the ACTUS Algorithmic Financial Contracts Use Case Competition. The goal is to make it trivial to move real-world contract data into ACTUS, with clarity and auditability—not analytics.
 
 ACTUS OnRamp solves the hardest unsolved problem in ACTUS adoption: transforming existing institutional contract data into correct, auditable ACTUS contracts.
 
@@ -15,9 +22,9 @@ All documentation is available in this directory and through the web interface a
 - **[02-SYSTEM_DESIGN.md](02-SYSTEM_DESIGN.md)** - Technical architecture
 - **[03-API_REFERENCE.md](03-API_REFERENCE.md)** - API endpoints and integration
 - **[04-DATA_FORMAT_GUIDE.md](04-DATA_FORMAT_GUIDE.md)** - Data formats and ACTUS codes
+- **[05-FAQ_TROUBLESHOOTING.md](05-FAQ_TROUBLESHOOTING.md)** - Common questions and issues
 - **[06-ACTUS_NATIVE_EXPORT.md](06-ACTUS_NATIVE_EXPORT.md)** - ACTUS Native export mode
 - **[why-mapping-matters.md](why-mapping-matters.md)** - Why mapping and validation matter
-- **[05-FAQ_TROUBLESHOOTING.md](05-FAQ_TROUBLESHOOTING.md)** - Common questions and issues
 
 #### 🌐 Access Documentation
 - **Web UI**: http://localhost:3000/docs
@@ -78,9 +85,10 @@ ACTUS OnRamp now supports two export modes:
 
 #### 2. ACTUS Native Export (New)
 - ACTUS GitHub test suite compatible
-- Numbers serialized as strings (e.g., `"1000000"`)
+- Numeric fields serialized as JSON numbers (e.g., `1000000`)
 - Dates as full ISO 8601 timestamps (e.g., `"2025-01-01T00:00:00"`)
 - ACTUS-native enum format (e.g., `A365`, `P1YL0`)
+- Native identifier key `contractID` used in exported ACTUS-native contracts
 - Strict validation—all values must be ACTUS-compliant
 - **Use this** for: direct simulation in ACTUS Service, production workflows
 
@@ -144,7 +152,7 @@ ACTUS Native export performs additional validation:
 
 1. **Enum Compatibility**: All enums must be convertible to ACTUS native format.
 2. **Required Fields**: All mandatory PAM fields must be present.
-3. **Type Safety**: Numeric values must be serializable as strings without loss of precision.
+3. **Type Safety**: Numeric values must be valid finite JSON numbers.
 4. **Date Format**: Dates must be valid ISO 8601.
 
 If validation fails, the API returns `422 Unprocessable Entity` with detailed error messages.
@@ -154,7 +162,7 @@ If validation fails, the API returns `422 Unprocessable Entity` with detailed er
 Unit tests verify:
 - ✅ Enum conversion accuracy (A_365 → A365, P1Y → P1YL0)
 - ✅ JSON structure matches ACTUS GitHub test suite
-- ✅ Numeric values are strings
+- ✅ Numeric values are JSON numbers
 - ✅ Dates are full ISO 8601 timestamps
 - ✅ Required fields are present
 - ✅ Export mode defaults and selection
@@ -171,9 +179,20 @@ If you export ACTUS Native JSON, you can:
 1. **Download** the contract JSON
 2. **Copy** it into ACTUS Service Community Edition
 3. **Simulate** cashflows without manual edits
-4. **Trust** that enum values and structure are validated
+4. **Trust** that enum values, native keys, and structure are validated
 
 No further ACTUS configuration is needed.
+
+### Optional ACTUS Attributes (PAM)
+
+Optional fields are exported directly on each contract object using ACTUS-native keys and types (not under metadata). Typical examples include:
+
+- `statusDate`
+- `rateSpread`, `rateMultiplier`, `accruedInterest`
+- `lifeCap`, `lifeFloor`, `periodCap`, `periodFloor`
+- `marketObjectCode`, `calendar`, `businessDayConvention`, `contractPerformance`, `counterpartyIdentifier`
+
+For ACTUS-native mode, optional numeric attributes are emitted as JSON numbers and optional dates are normalized to full ISO timestamps.
 
 ### Running locally
 

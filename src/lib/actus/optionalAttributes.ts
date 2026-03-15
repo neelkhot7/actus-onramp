@@ -156,6 +156,13 @@ export const PAM_OPTIONAL_BUSINESS_DAY_CONVENTIONS = new Set([
   "CSMP",
 ]);
 
+export const PAM_OPTIONAL_CONTRACT_PERFORMANCES = new Set([
+  "PERFORMING",
+  "DELINQUENT",
+  "DEFAULT",
+  "MATURED",
+]);
+
 const BUSINESS_DAY_CONVENTION_ALIASES: Record<string, string> = {
   NOS: "NOS",
   NONE: "NOS",
@@ -176,6 +183,17 @@ const BUSINESS_DAY_CONVENTION_ALIASES: Record<string, string> = {
   MODIFIEDPRECEDING: "SCMP",
   SCMP: "SCMP",
   CSP: "CSP",
+};
+
+const CONTRACT_PERFORMANCE_ALIASES: Record<string, string> = {
+  PERFORMING: "PERFORMING",
+  CURRENT: "PERFORMING",
+  DELINQUENT: "DELINQUENT",
+  LATE: "DELINQUENT",
+  DEFAULT: "DEFAULT",
+  DEFAULTED: "DEFAULT",
+  MATURED: "MATURED",
+  MATURE: "MATURED",
 };
 
 export function isPamOptionalAttributeKey(value: string): value is PamOptionalAttributeKey {
@@ -251,6 +269,16 @@ export function normalizeOptionalPamAttributes(
 
     if (key === "businessDayConvention") {
       normalized[key] = normalizeBusinessDayConvention(value);
+      return;
+    }
+
+    if (key === "contractPerformance") {
+      normalized[key] = normalizeContractPerformance(value);
+      return;
+    }
+
+    if (key === "calendar") {
+      normalized[key] = normalizeCalendar(value);
       return;
     }
 
@@ -342,4 +370,13 @@ function normalizeIdentifier(value: string): string {
 function normalizeBusinessDayConvention(value: string): string {
   const canonical = value.toUpperCase().replace(/[^A-Z]/g, "");
   return BUSINESS_DAY_CONVENTION_ALIASES[canonical] ?? value.toUpperCase();
+}
+
+function normalizeContractPerformance(value: string): string {
+  const canonical = value.toUpperCase().replace(/[^A-Z]/g, "");
+  return CONTRACT_PERFORMANCE_ALIASES[canonical] ?? value.toUpperCase();
+}
+
+function normalizeCalendar(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9_]/g, "");
 }

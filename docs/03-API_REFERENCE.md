@@ -288,6 +288,16 @@ Portfolio export:
 }
 ```
 
+ACTUS-native export with immediate simulation:
+
+```json
+{
+  "portfolioId": "a91c4c7a-65aa-48f2-8f9d-2ef0de30a7d2",
+  "mode": "actus-native",
+  "simulate": true
+}
+```
+
 #### Response - Success (200 OK)
 
 ```json
@@ -337,6 +347,51 @@ Portfolio export:
 | 400 | Missing required identifiers |
 | 400 | Unsupported contract type or export mode |
 | 404 | Upload/mapping/portfolio not found |
+
+---
+
+### 10. POST /api/actus/simulate
+
+Run ACTUS batch simulation against an already generated ACTUS-native contracts array.
+
+#### Request
+
+```json
+{
+  "contracts": [
+    {
+      "contractID": "PAM_RPA_ab12cd34_1773490789382_1",
+      "contractType": "PAM",
+      "contractRole": "RPA",
+      "currency": "USD",
+      "initialExchangeDate": "2025-01-01T00:00:00",
+      "maturityDate": "2028-01-01T00:00:00",
+      "notionalPrincipal": 1000000,
+      "nominalInterestRate": 0.06,
+      "dayCountConvention": "A365",
+      "cycleOfInterestPayment": "P1YL0",
+      "statusDate": "2025-01-01T00:00:00"
+    }
+  ]
+}
+```
+
+#### Response (200/502)
+
+```json
+{
+  "requested": true,
+  "endpoint": "https://actus-onramp-server-rf20-production.up.railway.app/eventsBatch",
+  "ok": true,
+  "succeeded": 1,
+  "failed": 0,
+  "results": []
+}
+```
+
+Notes:
+- Request body must be an object containing `contracts`.
+- The server forwards to ACTUS RF20 as `{ contracts, riskFactors: [] }`.
 
 ---
 

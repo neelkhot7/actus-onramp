@@ -16,6 +16,19 @@ New to ACTUS OnRamp? Start here!
 
 ---
 
+### 🧭 [Why Mapping Matters](why-mapping-matters.md)
+Deterministic failure example showing how real data breaks without mapping discipline.
+
+**Covers:**
+- Messy CSV input
+- Missing dayCountConvention and invalid enum example
+- Exact validation errors returned by the system
+- Corrected mapping and successful export output
+
+**Time to read:** 5-8 minutes
+
+---
+
 ### 📖 [Usage Guide](01-USAGE_GUIDE.md)
 Comprehensive step-by-step instructions for every part of the system.
 
@@ -80,16 +93,21 @@ Detailed reference for all data formats and ACTUS codes.
 
 ---
 
-### 🧭 [Why Mapping Matters](why-mapping-matters.md)
-Deterministic failure example showing how real data breaks without mapping discipline.
+### 🚢 [ACTUS Native Export Mode](06-ACTUS_NATIVE_EXPORT.md)
+Production-ready export format compatible with ACTUS Service.
 
-**Covers:**
-- Messy CSV input
-- Missing dayCountConvention and invalid enum example
-- Exact validation errors returned by the system
-- Corrected mapping and successful export output
+**Learn about:**
+- Two export modes: Simple vs ACTUS Native
+- When to use each mode
+- Enum conversion rules
+- ACTUS native format specification
+- Validation rules
+- ACTUS Service integration
+- Troubleshooting
 
-**Time to read:** 5-8 minutes
+**Use this** to export contracts that work directly with ACTUS Service without manual edits.
+
+**Time to read:** 10-15 minutes
 
 ---
 
@@ -109,23 +127,6 @@ Common questions and solutions.
 
 ---
 
-### 🚢 [ACTUS Native Export Mode](06-ACTUS_NATIVE_EXPORT.md)
-Production-ready export format compatible with ACTUS Service.
-
-**Learn about:**
-- Two export modes: Simple vs ACTUS Native
-- When to use each mode
-- Enum conversion rules
-- ACTUS native format specification
-- Validation rules
-- ACTUS Service integration
-- Troubleshooting
-
-**Use this** to export contracts that work directly with ACTUS Service without manual edits.
-
-**Time to read:** 10-15 minutes
-
----
 
 ## 📋 Quick Navigation
 

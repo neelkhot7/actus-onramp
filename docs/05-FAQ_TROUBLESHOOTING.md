@@ -271,15 +271,18 @@ This helps explain exactly where each contract attribute came from.
 
 ## ACTUS-Specific Questions
 
-### Q: What is "contractIdentifier"?
-**A:** A unique ID generated for each contract. Format: `PAM_<role>_<timestamp>`
+### Q: What is `contractIdentifier` vs `contractID`?
+**A:** Both refer to the same logical contract identity. Key name depends on export mode:
 
-Example: `PAM_RPA_1705520400000`
+- Simple export uses `contractIdentifier`
+- ACTUS-native export uses `contractID`
+
+Typical generated format: `PAM_<role>_<source>_<timestamp>_<row>`
 
 Components:
 - `PAM` - Contract type
-- `RPA` - Your role
-- `1705520400000` - Timestamp for uniqueness
+- `<role>` - Contract role
+- Remaining suffix - Source/time/row uniqueness
 
 ### Q: What's the difference between contractRole values?
 **A:**

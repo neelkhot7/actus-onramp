@@ -17,6 +17,11 @@ const docPages: DocPage[] = [
     description: "Start here - Navigation and overview of all documentation"
   },
   {
+    id: "why-mapping-matters",
+    title: "🧭 Why Mapping Matters",
+    description: "Failure example showing why mapping and validation are non-negotiable"
+  },
+  {
     id: "00-GETTING_STARTED",
     title: "🚀 Getting Started",
     description: "Quick introduction and 5-minute quick start guide"
@@ -42,20 +47,15 @@ const docPages: DocPage[] = [
     description: "Format specifications and ACTUS codes reference"
   },
   {
-    id: "why-mapping-matters",
-    title: "🧭 Why Mapping Matters",
-    description: "Failure example showing why mapping and validation are non-negotiable"
+    id: "06-ACTUS_NATIVE_EXPORT",
+    title: "🚢 ACTUS Native Export",
+    description: "Production-ready export mode compatible with ACTUS Service"
   },
   {
     id: "05-FAQ_TROUBLESHOOTING",
     title: "❓ FAQ & Troubleshooting",
     description: "Common questions and solutions"
   },
-  {
-    id: "06-ACTUS_NATIVE_EXPORT",
-    title: "🚢 ACTUS Native Export",
-    description: "Production-ready export mode compatible with ACTUS Service"
-  }
 ];
 
 export default function DocsPage() {

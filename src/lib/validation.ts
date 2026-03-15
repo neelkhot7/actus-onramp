@@ -7,6 +7,7 @@ import {
 import {
   PamOptionalAttributeKey,
   PAM_OPTIONAL_BUSINESS_DAY_CONVENTIONS,
+  PAM_OPTIONAL_CONTRACT_PERFORMANCES,
   PAM_OPTIONAL_DATE_ATTRIBUTES,
   PAM_OPTIONAL_NUMERIC_ATTRIBUTES,
 } from "./actus/optionalAttributes";
@@ -170,6 +171,16 @@ export function validatePamOptionalAttributes(
         field,
         message:
           "businessDayConvention should be one of: NOS, SCF, SCMF, CSF, CSMF, SCP, SCMP, CSP, CSMP.",
+      });
+    }
+
+    if (
+      field === "contractPerformance" &&
+      !PAM_OPTIONAL_CONTRACT_PERFORMANCES.has(value.toUpperCase())
+    ) {
+      warnings.push({
+        field,
+        message: "contractPerformance should be one of: PERFORMING, DELINQUENT, DEFAULT, MATURED.",
       });
     }
   });

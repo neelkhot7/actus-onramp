@@ -515,6 +515,51 @@ function buildActusCeSafePayload(
   payload: ActusNativePamContract,
   optional: Partial<Record<PamOptionalAttributeKey, string | number>>
 ): Record<string, unknown> {
+  const ACTUS_NATIVE_OPTIONAL_PAM_KEYS: PamOptionalAttributeKey[] = [
+    "statusDate",
+    "lifeCap",
+    "lifeFloor",
+    "periodCap",
+    "periodFloor",
+    "rateSpread",
+    "rateMultiplier",
+    "accruedInterest",
+    "marketObjectCode",
+    "calendar",
+    "businessDayConvention",
+    "contractPerformance",
+    "counterpartyIdentifier",
+    "creatorIdentifier",
+    "seniority",
+    "cycleAnchorDateOfFee",
+    "cycleOfFee",
+    "feeBasis",
+    "feeRate",
+    "feeAccrued",
+    "capitalizationEndDate",
+    "cyclePointOfInterestPayment",
+    "contractDealDate",
+    "premiumDiscountAtIED",
+    "purchaseDate",
+    "priceAtPurchaseDate",
+    "terminationDate",
+    "priceAtTerminationDate",
+    "creditLineAmount",
+    "optionExerciseEndDate",
+    "cycleAnchorDateOfOptionality",
+    "cycleOfOptionality",
+    "penaltyType",
+    "penaltyRate",
+    "prepaymentEffect",
+    "cycleAnchorDateOfRateReset",
+    "cycleOfRateReset",
+    "marketObjectCodeOfRateReset",
+    "cyclePointOfRateReset",
+    "fixingPeriod",
+    "nextResetRate",
+    "settlementCurrency",
+  ];
+
   const cePayload: Record<string, unknown> = {
     contractID: payload.contractID,
     contractType: payload.contractType,
@@ -528,6 +573,19 @@ function buildActusCeSafePayload(
     cycleOfInterestPayment: payload.cycleOfInterestPayment,
     cycleAnchorDateOfInterestPayment: payload.cycleAnchorDateOfInterestPayment,
   };
+
+  for (const key of ACTUS_NATIVE_OPTIONAL_PAM_KEYS) {
+    const value = optional[key];
+    if (value === undefined || value === null) {
+      continue;
+    }
+
+    if (typeof value === "string" && value.trim() === "") {
+      continue;
+    }
+
+    cePayload[key] = value;
+  }
 
   // ACTUS RF20 batch simulation expects statusDate to be present for reliable attribute conversion.
   const statusDate = optional.statusDate;

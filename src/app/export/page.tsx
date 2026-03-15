@@ -899,7 +899,7 @@ function ExportPageContent() {
                 <>
                   <ul style={{ listStyle: "none", padding: 0, margin: 0, color: "var(--success)", display: "grid", gap: "8px" }}>
                     <li>✓ Enums converted to ACTUS native format</li>
-                    <li>✓ Numeric values serialized as strings</li>
+                    <li>✓ Numeric values serialized as JSON numbers</li>
                     <li>✓ Dates serialized as full ISO 8601 timestamps</li>
                     <li>✓ Required PAM fields present</li>
                   </ul>
