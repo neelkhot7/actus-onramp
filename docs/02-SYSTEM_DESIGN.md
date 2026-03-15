@@ -2,6 +2,17 @@
 
 Technical architecture and design documentation for ACTUS OnRamp.
 
+---
+
+## ACTUS OnRamp
+
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
 ## Table of Contents
 
 1. [Overview](#overview)

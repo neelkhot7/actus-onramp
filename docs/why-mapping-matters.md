@@ -2,6 +2,17 @@
 
 This page shows a deterministic failure case using a small CSV sample. It demonstrates exactly how validation fails when mapping is incomplete or incorrect, and how a corrected mapping produces a successful export.
 
+---
+
+## ACTUS OnRamp
+
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
 ## Messy CSV Input (Realistic)
 
 ```csv

@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   PamAttributeKey,
@@ -31,10 +34,12 @@ import {
 import { buildPortfolioIdentifier } from "@/lib/portfolio";
 
 export const runtime = "nodejs";
+const EXPORT_DOWNLOAD_DIR = join(tmpdir(), "actus-onramp-exports");
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { uploadId, mappingId, portfolioId, contractType, mode = "simple", simulate = false } = body ?? {};
+  const { uploadId, mappingId, portfolioId, uploadIds, contractType, mode = "simple", simulate = false, lightweight = false } = body ?? {};
+  const useLightweightResponse = Boolean(lightweight) && Boolean(portfolioId);
 
   if (!portfolioId && (!uploadId || !mappingId)) {
     return NextResponse.json(
@@ -81,10 +86,19 @@ export async function POST(req: NextRequest) {
 
     portfolioIdentifier = buildPortfolioIdentifier(portfolio.name, portfolio.id);
     resolvedPortfolioId = portfolio.id;
-    sourceUploads = uploads.length;
+
+    // If the caller scoped this export to a specific set of upload IDs (i.e. the
+    // current session's queue), respect that instead of pulling every historical
+    // upload associated with the portfolio.
+    const scopedUploads =
+      Array.isArray(uploadIds) && uploadIds.length > 0
+        ? uploads.filter((u) => (uploadIds as string[]).includes(u.id))
+        : uploads;
+
+    sourceUploads = scopedUploads.length;
 
     const uploadResults = await Promise.all(
-      uploads.map(async (upload) => {
+      scopedUploads.map(async (upload) => {
         const mapping = await getLatestMappingForUpload(upload.id);
 
         if (!mapping) {
@@ -111,7 +125,9 @@ export async function POST(req: NextRequest) {
           };
         }
 
-        return exportMappedUpload(upload, mapping, exportMode, exportTimestamp);
+        return exportMappedUpload(upload, mapping, exportMode, exportTimestamp, {
+          includeContractLineage: !useLightweightResponse,
+        });
       })
     );
 
@@ -138,7 +154,9 @@ export async function POST(req: NextRequest) {
     resolvedPortfolioId = portfolio?.id ?? null;
     sourceUploads = 1;
 
-    const result = await exportMappedUpload(upload, mapping, exportMode, exportTimestamp);
+    const result = await exportMappedUpload(upload, mapping, exportMode, exportTimestamp, {
+      includeContractLineage: !useLightweightResponse,
+    });
     contracts.push(...result.contracts);
     contractLineage.push(...result.contractLineage);
     cashflowContracts.push(...result.cashflowContracts);
@@ -147,10 +165,45 @@ export async function POST(req: NextRequest) {
   }
 
   const portfolioCashflowSummary = buildPortfolioCashflowSummary(cashflowContracts);
-  const shouldSimulate = Boolean(simulate) && exportMode === "actus-native";
+  const shouldSimulate = Boolean(simulate) && exportMode === "actus-native" && !useLightweightResponse;
   const simulation = shouldSimulate
     ? await runActusNativeSimulation(contracts)
     : null;
+
+  if (useLightweightResponse) {
+    const downloadToken = crypto.randomUUID();
+    await persistExportDownloadPayload(
+      downloadToken,
+      buildPortfolioDownloadPayload({
+        portfolioIdentifier,
+        generatedBy: "actus-onramp",
+        generatedAt,
+        exportMode,
+        contracts,
+      })
+    );
+
+    return NextResponse.json({
+      portfolioId: resolvedPortfolioId,
+      portfolioIdentifier,
+      generatedBy: "actus-onramp",
+      generatedAt,
+      sourceUploads,
+      contractsGenerated: contracts.length,
+      validationErrors,
+      contracts: [],
+      contractLineage: [],
+      portfolioCashflowSummary,
+      defaultedRows: [],
+      defaultedRowsCount: defaultedRows.length,
+      simulation: null,
+      exportMode,
+      lightweight: true,
+      downloadUrl: `/api/export/download/${downloadToken}`,
+      message:
+        "Portfolio exported in lightweight mode. Download full JSON via download endpoint.",
+    });
+  }
 
   return NextResponse.json({
     portfolioId: resolvedPortfolioId,
@@ -258,7 +311,10 @@ async function exportMappedUpload(
   upload: UploadRecord,
   mapping: MappingRecord,
   exportMode: ExportMode,
-  exportTimestamp: number
+  exportTimestamp: number,
+  options?: {
+    includeContractLineage?: boolean;
+  }
 ): Promise<{
   contracts: Record<string, unknown>[];
   contractLineage: ContractLineageRecord[];
@@ -266,6 +322,7 @@ async function exportMappedUpload(
   validationErrors: PortfolioValidationError[];
   defaultedRows: DefaultedValueRecord[];
 }> {
+  const includeContractLineage = options?.includeContractLineage ?? true;
   const contracts: Record<string, unknown>[] = [];
   const contractLineage: ContractLineageRecord[] = [];
   const cashflowContracts: CashflowSummaryInput[] = [];
@@ -369,16 +426,18 @@ async function exportMappedUpload(
       });
 
       contracts.push(payloadWithOptional);
-      contractLineage.push(
-        buildContractLineageRecord({
-          contractIdentifier,
-          rowIndex: index + 1,
-          uploadId: upload.id,
-          filename: upload.filename,
-          row,
-          attributeMappings: mapping.attributeMappings,
-        })
-      );
+      if (includeContractLineage) {
+        contractLineage.push(
+          buildContractLineageRecord({
+            contractIdentifier,
+            rowIndex: index + 1,
+            uploadId: upload.id,
+            filename: upload.filename,
+            row,
+            attributeMappings: mapping.attributeMappings,
+          })
+        );
+      }
       cashflowContracts.push({
         contractIdentifier,
         contractType: normalized.contractType ?? "PAM",
@@ -684,4 +743,29 @@ function isActusSimulationStream(value: unknown): value is ActusSimulationStream
     typeof candidate.message === "string" &&
     Array.isArray(candidate.events)
   );
+}
+
+async function persistExportDownloadPayload(
+  token: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  await mkdir(EXPORT_DOWNLOAD_DIR, { recursive: true });
+  const filePath = join(EXPORT_DOWNLOAD_DIR, `${token}.json`);
+  await writeFile(filePath, JSON.stringify(payload), "utf8");
+}
+
+function buildPortfolioDownloadPayload(params: {
+  portfolioIdentifier: string;
+  generatedBy: string;
+  generatedAt: string;
+  exportMode: ExportMode;
+  contracts: Record<string, unknown>[];
+}): Record<string, unknown> {
+  return {
+    portfolioIdentifier: params.portfolioIdentifier,
+    generatedBy: params.generatedBy,
+    generatedAt: params.generatedAt,
+    exportMode: params.exportMode,
+    contracts: params.contracts,
+  };
 }

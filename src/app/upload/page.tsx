@@ -33,6 +33,33 @@ type PortfolioResponse = {
   portfolios: PortfolioSummary[];
 };
 
+type DemoInput = {
+  fileName: string;
+  label: string;
+  description: string;
+};
+
+const DEMO_INPUTS: DemoInput[] = [
+  {
+    fileName: "actus_dataset_50_rows.csv",
+    label: "Use Demo (50 rows)",
+    description:
+      "Compact sample file for quick end-to-end walkthroughs of upload, mapping, validation, and export.",
+  },
+  {
+    fileName: "actus_dataset_1200_rows.csv",
+    label: "Use Demo (1,200 rows)",
+    description:
+      "Balanced PAM dataset with optional ACTUS attributes for fast trial runs and validation walkthroughs.",
+  },
+  {
+    fileName: "actus_dataset_8000_rows.csv",
+    label: "Use Demo (8,000 rows)",
+    description:
+      "Large-scale portfolio-style input to test mapping consistency and simulation throughput.",
+  },
+];
+
 function getInitialUploadContext(): {
   mode: "individual" | "portfolio";
   portfolioMode: "new" | "existing";
@@ -79,6 +106,56 @@ export default function UploadPage() {
   const [uploadStatus, setUploadStatus] = useState("Preparing upload...");
   const [result, setResult] = useState<UploadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selectedDemoFiles, setSelectedDemoFiles] = useState<string[]>([]);
+
+  const handleDemoSelect = async (demo: DemoInput) => {
+    setError(null);
+
+    try {
+      const response = await fetch(`/api/demo-files/${encodeURIComponent(demo.fileName)}`);
+      if (!response.ok) {
+        throw new Error(`Unable to load ${demo.fileName}`);
+      }
+
+      const blob = await response.blob();
+      const demoFile = new File([blob], demo.fileName, {
+        type: "text/csv",
+      });
+
+      if (mode === "portfolio") {
+        setFiles((current) => {
+          if (current.some((file) => file.name === demoFile.name)) {
+            return current;
+          }
+          return [...current, demoFile];
+        });
+      } else {
+        setFiles([demoFile]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load demo file.");
+    }
+  };
+
+  const handleDemoToggle = (fileName: string) => {
+    setSelectedDemoFiles((current) =>
+      current.includes(fileName)
+        ? current.filter((item) => item !== fileName)
+        : [...current, fileName]
+    );
+  };
+
+  const handleAddSelectedDemoFiles = async () => {
+    const demosToAdd = DEMO_INPUTS.filter((demo) => selectedDemoFiles.includes(demo.fileName));
+    if (demosToAdd.length === 0) {
+      return;
+    }
+
+    for (const demo of demosToAdd) {
+      // Reuse single-file loader so both individual and portfolio handling remain consistent.
+      await handleDemoSelect(demo);
+    }
+  };
 
   useEffect(() => {
     const fetchPortfolios = async () => {
@@ -309,6 +386,59 @@ export default function UploadPage() {
               }}
               style={{ padding: "16px", borderRadius: "10px", border: "2px dashed var(--border)", cursor: "pointer" }}
             />
+            <div className="stack" style={{ gap: "8px", marginTop: "10px" }}>
+              <p className="text-sm" style={{ margin: 0 }}>Or use demo input:</p>
+              {mode === "portfolio" ? (
+                <>
+                  <div className="stack" style={{ gap: "8px" }}>
+                    {DEMO_INPUTS.map((demo) => (
+                      <label
+                        key={`${demo.fileName}-checkbox`}
+                        style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedDemoFiles.includes(demo.fileName)}
+                          onChange={() => handleDemoToggle(demo.fileName)}
+                        />
+                        <span>
+                          <strong>{demo.label}</strong> <span className="text-sm">({demo.fileName})</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => void handleAddSelectedDemoFiles()}
+                    disabled={selectedDemoFiles.length === 0}
+                    style={{ alignSelf: "flex-start" }}
+                  >
+                    Add Selected Demo Files
+                  </button>
+                </>
+              ) : (
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  {DEMO_INPUTS.map((demo) => (
+                    <button
+                      key={demo.fileName}
+                      type="button"
+                      className="button secondary"
+                      onClick={() => void handleDemoSelect(demo)}
+                    >
+                      {demo.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="stack" style={{ gap: "4px" }}>
+                {DEMO_INPUTS.map((demo) => (
+                  <p key={`${demo.fileName}-desc`} className="text-sm" style={{ margin: 0 }}>
+                    <strong>{demo.fileName}</strong>: {demo.description}
+                  </p>
+                ))}
+              </div>
+            </div>
             {files.length > 0 && (
               <p className="text-sm" style={{ marginTop: "6px", color: "var(--success)" }}>
                 ✓ Selected {files.length} file{files.length === 1 ? "" : "s"}: {files.map((file) => file.name).join(", ")}

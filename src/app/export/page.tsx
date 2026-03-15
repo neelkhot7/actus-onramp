@@ -23,6 +23,9 @@ type ExportResponse = {
   contractLineage?: ContractLineageRecord[];
   portfolioCashflowSummary: PortfolioCashflowSummaryRow[];
   simulation?: ActusSimulationResult | null;
+  lightweight?: boolean;
+  downloadUrl?: string;
+  defaultedRowsCount?: number;
   exportMode?: ExportMode;
   message?: string;
 };
@@ -107,6 +110,12 @@ function ExportPageContent() {
   const mappingId = searchParams.get("mappingId");
   const portfolioId = searchParams.get("portfolioId");
   const contractType = searchParams.get("contractType") ?? "PAM";
+  // Upload IDs from the current session — used to scope portfolio exports to only
+  // the files uploaded this session, not all historical uploads for the portfolio.
+  const queueParam = searchParams.get("queue");
+  const sessionUploadIds = queueParam
+    ? queueParam.split(",").map((s) => s.trim()).filter(Boolean)
+    : null;
 
   const [exportMode, setExportMode] = useState<ExportMode>("simple");
   const [simulationLoading, setSimulationLoading] = useState(false);
@@ -193,6 +202,10 @@ function ExportPageContent() {
     }
 
     if (!Array.isArray(exportResult.contracts) || exportResult.contracts.length === 0) {
+      if (exportResult.lightweight) {
+        setError("Simulation is disabled in lightweight export mode. Re-run export for a single file to simulate inline.");
+        return;
+      }
       setError("No generated contracts found to simulate.");
       return;
     }
@@ -238,9 +251,13 @@ function ExportPageContent() {
         uploadId,
         mappingId,
         portfolioId,
+        // When a queue of upload IDs is present, scope the export to only those
+        // uploads so an "existing portfolio" doesn't pull in historical files.
+        uploadIds: sessionUploadIds && sessionUploadIds.length > 0 ? sessionUploadIds : undefined,
         contractType,
         mode,
         simulate,
+        lightweight: Boolean(portfolioId),
       }),
     });
 
@@ -257,8 +274,26 @@ function ExportPageContent() {
     return { ok: true as const, data: payload as ExportResponse };
   };
 
-  const downloadJson = () => {
+  const downloadJson = async () => {
     if (!exportResult) return;
+
+    if (exportResult.lightweight && exportResult.downloadUrl) {
+      const response = await fetch(exportResult.downloadUrl);
+      if (!response.ok) {
+        setError("Could not download export file. Please regenerate export and try again.");
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = normalizeDownloadFileName(downloadFileName, buildPortfolioFileName(contractType, exportResult.exportMode));
+      link.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
     const blob = new Blob([JSON.stringify(buildPortfolioPayload(exportResult), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -270,6 +305,12 @@ function ExportPageContent() {
 
   const copyToClipboard = async () => {
     if (!exportResult) return;
+
+    if (exportResult.lightweight) {
+      setError("Copy to clipboard is disabled in lightweight mode. Please use Download as JSON.");
+      return;
+    }
+
     await navigator.clipboard.writeText(JSON.stringify(buildPortfolioPayload(exportResult), null, 2));
     setCopyState("copied");
     window.setTimeout(() => setCopyState("idle"), 1500);
@@ -401,6 +442,11 @@ function ExportPageContent() {
               <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
                 Rows skipped: <strong>{exportResult.validationErrors.length}</strong>
               </p>
+              {exportResult.lightweight && (
+                <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
+                  Lightweight mode enabled for faster portfolio response. Full JSON is available via Download.
+                </p>
+              )}
               <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
                 Export Mode: <strong>{exportMode === "actus-native" ? "ACTUS Native" : "Simple"}</strong>
               </p>
@@ -431,16 +477,17 @@ function ExportPageContent() {
             </div>
           </div>
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "space-between", width: "100%" }}>
-            <button className="button" onClick={downloadJson}>
+            <button className="button" onClick={() => void downloadJson()}>
               Download as JSON
             </button>
             <button
               className={`button secondary ${copyState === "copied" ? "copied-feedback" : ""}`}
               onClick={copyToClipboard}
+              disabled={Boolean(exportResult.lightweight)}
             >
               {copyState === "copied" ? "Copied" : "Copy to Clipboard"}
             </button>
-            {exportMode === "actus-native" && (
+            {exportMode === "actus-native" && !exportResult.lightweight && (
               <button className="button" onClick={runSimulation} disabled={simulationLoading || loading}>
                 {simulationLoading ? "Running Simulation..." : "Run Simulation"}
               </button>
@@ -617,7 +664,7 @@ function ExportPageContent() {
         </div>
       )}
 
-      {exportResult && (
+      {exportResult && !exportResult.lightweight && (
         <div className="card stack gap-md">
           <h3>Generated Portfolio (JSON)</h3>
           <pre

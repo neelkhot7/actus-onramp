@@ -2,6 +2,17 @@
 
 Complete step-by-step guide for using ACTUS OnRamp.
 
+---
+
+## ACTUS OnRamp
+
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
 ## Table of Contents
 
 1. [Before You Start](#before-you-start)
@@ -97,13 +108,15 @@ RPA,GBP,15/02/2025,15/02/2028,750000,0.05,30_360,Quarterly
 1. **Open ACTUS OnRamp**: http://localhost:3000
 2. **Choose workflow mode**:
    - Individual upload
-   - Portfolio upload (create/select portfolio)
+   - Portfolio upload (create new portfolio, or use existing portfolio for its name/description)
 3. **Select your file** from your computer (`.csv`, `.xlsx`, `.json`)
 4. **Wait for upload** - system will:
    - Read the file
    - Parse rows and detect columns
    - Extract first row
    - Display preview
+
+> **Using an existing portfolio:** Selecting an existing portfolio reuses its name and description to build the portfolio identifier in the export. Only the files you upload in the current session are included in the export — previous uploads attached to that portfolio are not re-processed.
 
 ### Preview
 
@@ -151,6 +164,8 @@ Future versions will support:
 1. **Review contract type options**
 2. **Click "PAM"** if it matches your contract
 3. **Continue to mapping**
+
+> **Portfolio mode:** Contract type is chosen once for the first file in a portfolio and automatically applied to every subsequent file. The selection screen is skipped for later files so you don't have to repeat the choice.
 
 ### Understanding PAM
 
@@ -310,6 +325,8 @@ If validation fails:
 3. **View generated portfolio JSON**
 4. **Download or copy**
 
+> **Portfolio lightweight mode:** When exporting a portfolio, the full JSON is written to a temporary server-side file and a download token is returned immediately. The UI shows a summary (contracts generated, rows skipped) and a **Download as JSON** button that fetches the full file. Inline JSON preview and clipboard copy are not available in this mode.
+
 ### Generated JSON
 
 Your export includes portfolio metadata plus generated contracts:
@@ -353,11 +370,13 @@ Your export includes portfolio metadata plus generated contracts:
 - Button: "📥 Download JSON"
 - Action: Browser downloads file to your computer
 - Filename: editable in the UI before download
+- For portfolio exports in lightweight mode, the file is fetched from the server download endpoint before saving
 
 **2. Copy to Clipboard**
 - Button: "📋 Copy to Clipboard"
 - Action: JSON copied, ready to paste
 - Use: Paste directly into applications
+- Not available in portfolio lightweight mode (use Download instead)
 
 ### Data Lineage (Audit Trail)
 
@@ -448,5 +467,5 @@ See [FAQ & Troubleshooting](05-FAQ_TROUBLESHOOTING.md) for detailed troubleshoot
 
 ---
 
-**Last Updated:** 2026-03-14  
-**Version:** 1.0.0
+**Last Updated:** 2026-03-15  
+**Version:** 1.1.0

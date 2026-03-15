@@ -1,5 +1,16 @@
 # ACTUS Native Export Mode
 
+---
+
+## ACTUS OnRamp
+
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
 ## Overview
 
 ACTUS OnRamp supports ACTUS Native Export Mode, a production-ready format designed for ACTUS service compatibility.

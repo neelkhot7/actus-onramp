@@ -2,6 +2,17 @@
 
 Frequently asked questions and solutions for common issues.
 
+---
+
+## ACTUS OnRamp
+
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
 ## Table of Contents
 
 1. [General Questions](#general-questions)
@@ -244,7 +255,7 @@ In the meantime:
 ```
 
 ### Q: Why were some rows skipped during export?
-**A:** Portfolio export is fault-tolerant. Invalid rows are listed under **Skipped Rows** with field-specific reasons, while valid rows are still exported.
+**A:** Portfolio export is fault-tolerant. Invalid rows are listed under **Skipped Rows** with field-specific reasons, while valid rows are still exported. Only the files uploaded in the current session are processed — rows from previous exports of the same portfolio are not counted again.
 
 ### Q: What is Data Lineage and where do I see it?
 **A:** Data lineage is the audit trail shown below generated JSON in the export page. Expand the section to see:
@@ -252,20 +263,24 @@ In the meantime:
 - Source column
 - Original source value
 
-This helps explain exactly where each contract attribute came from.
+This helps explain exactly where each contract attribute came from. Data lineage is not available in portfolio lightweight mode.
 
 ### Q: Can't download JSON
 **A:** Try:
 1. Check if pop-ups are blocked (browser settings)
-2. Try "Copy to Clipboard" instead
-3. Paste into text editor and save manually
-4. Try different browser
+2. For portfolio exports, use the **Download as JSON** button (lightweight mode doesn't support clipboard copy)
+3. Try "Copy to Clipboard" instead (single-file exports only)
+4. Paste into text editor and save manually
+5. Try different browser
 
 ### Q: "Copy to Clipboard" doesn't work
-**A:** This is a browser security feature. Alternatives:
+**A:** This is a browser security feature. For portfolio exports, clipboard copy is intentionally disabled — use **Download as JSON** instead. For single-file exports, try:
 1. Save as file using "Download JSON"
 2. Manually select and copy the displayed JSON
 3. Check browser permissions for clipboard access
+
+### Q: The export page shows "Lightweight mode enabled" — what does that mean?
+**A:** For large portfolio exports the system writes the full JSON to a temporary server file and returns a summary immediately, avoiding a 3+ minute browser hang. The **Download as JSON** button fetches and saves the complete file. Inline JSON preview, clipboard copy, and inline simulation are not available in this mode — they are only available for single-file exports.
 
 ---
 
@@ -332,34 +347,41 @@ Extremely large numbers (>10^15) might cause precision issues.
 ## Performance Questions
 
 ### Q: How fast is processing?
-**A:** Typical times:
-- Upload CSV: <100ms
-- Mapping: <50ms
-- Validation: <20ms
-- Export: <10ms
-- **Total workflow**: ~200ms
+**A:** Typical times per step:
 
-For 100 contracts: ~10-20 seconds
+| Step | Typical Time |
+|------|-------------|
+| Upload CSV (50–1,200 rows) | < 200ms |
+| Upload CSV (8,000 rows) | < 1s |
+| Mapping (save) | < 50ms |
+| Validation (per file) | < 100ms |
+| Export — single file (50 rows) | < 100ms |
+| Export — single file (1,200 rows) | < 500ms |
+| Export — portfolio lightweight (9,250 rows across 3 files) | 2–5 seconds |
+| Download token fetch (full JSON) | depends on file size |
+
+**Total single-file workflow (50 rows):** ~500ms end-to-end.
+
+### Q: Why does portfolio export take a few seconds even in lightweight mode?
+**A:** The server must map, normalize, validate, and build an ACTUS contract object for every row across all uploaded files before writing the result. For 9,250 rows this is ~2–5 seconds. The lightweight path avoids sending the entire JSON over the wire in one response — instead it writes the file server-side and gives you a download token immediately, so the browser never hangs.
 
 ### Q: Can I process large files?
-**A:** Maximum file size is 10MB. For larger datasets:
-1. Split into multiple CSVs (1000-5000 rows each)
-2. Process each separately
-3. Or contact admin to increase limit
+**A:** Maximum file size is 10MB per upload. For larger datasets:
+1. Split into multiple CSVs (1,000–5,000 rows each recommended)
+2. Attach each to the same portfolio in a single session
+3. Export the portfolio using the lightweight path
 
 ### Q: Can I process thousands of contracts?
-**A:** Yes, but:
-1. Split into multiple CSV files
-2. Process each separately
-3. Combine results
-4. Or consider batch API (future feature)
+**A:** Yes. Portfolio mode is designed for this — upload multiple files (e.g. the included 50-row, 1,200-row, and 8,000-row demo sets) and export them together. The lightweight export processes all rows server-side and saves the result to a downloadable file without blocking the browser.
 
-### Q: Does system save my data?
-**A:** Yes, all uploads, mappings, and contracts are saved locally. Data persists between sessions.
+### Q: Does the system save my data?
+**A:** Yes, all uploads, mappings, and contracts are saved to the local database and persist between sessions.
 
 **To clear data:**
-- Delete database: `rm prisma/dev.db`
-- Or contact admin for full reset
+- Delete the local database: `rm prisma/dev.db`
+- Or contact your admin for a full reset
+
+> **Note:** Export download tokens (lightweight mode) are stored in the server's temp directory and are not persisted across server restarts. If the server restarts, regenerate the export to get a fresh download link.
 
 ---
 
@@ -390,5 +412,5 @@ When reporting an issue, include:
 
 ---
 
-**Last Updated:** 2026-03-14  
-**Version:** 1.0.0
+**Last Updated:** 2026-03-15  
+**Version:** 1.1.0

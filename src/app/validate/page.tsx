@@ -120,7 +120,6 @@ function ValidatePageContent() {
   const queueSuffix = queue ? `&queue=${encodeURIComponent(queue)}` : "";
   const currentQueueIndex = uploadId ? uploadQueue.indexOf(uploadId) : -1;
   const nextUploadId = currentQueueIndex >= 0 ? uploadQueue[currentQueueIndex + 1] : null;
-  const isLastFileInQueue = !nextUploadId;
   const nextMappingHref = nextUploadId
     ? `/mapping?uploadId=${nextUploadId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`
     : null;
@@ -138,38 +137,20 @@ function ValidatePageContent() {
             <h2>Step 4: Validate Mapping</h2>
             <p className="text-sm">Validate that all required PAM attributes are present and properly mapped.</p>
           </div>
-          {result && (
-            result.ok ? (
-              nextMappingHref ? (
-                <Link className="button" href={nextMappingHref}>
-                  Next: Map File {currentQueueIndex + 2} →
-                </Link>
-              ) : null
-            ) : (
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                {nextMappingHref && (
-                  <Link className="button secondary" href={nextMappingHref}>
-                    Exclude Invalid Rows, Continue to Next File →
-                  </Link>
-                )}
-                {exportHref && isLastFileInQueue && (
-                  <Link className="button" href={exportHref}>
-                    Continue with Validated Rows →
-                  </Link>
-                )}
-              </div>
-            )
-          )}
         </div>
-        {result?.ok ? (
+        {result ? (
           nextMappingHref ? (
             <Link className="button" href={nextMappingHref} style={{ width: "100%", textAlign: "center" }}>
-              Continue to Next File Mapping →
+              {result.ok
+                ? "Continue to Next File Mapping →"
+                : "Continue with Validated Rows to Next File Mapping →"}
             </Link>
           ) : (
             exportHref && (
               <Link className="button" href={exportHref} style={{ width: "100%", textAlign: "center" }}>
-                Continue to Export →
+                {result.ok
+                  ? "Continue to Export →"
+                  : "Continue with Validated Rows to Export →"}
               </Link>
             )
           )
@@ -240,18 +221,6 @@ function ValidatePageContent() {
                     <strong>{err.field}:</strong> {err.message}
                   </div>
                 ))}
-              </div>
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "10px" }}>
-                {nextMappingHref && (
-                  <Link className="button secondary" href={nextMappingHref}>
-                    Exclude Invalid Rows, Continue to Next File →
-                  </Link>
-                )}
-                {exportHref && isLastFileInQueue && (
-                  <Link className="button" href={exportHref}>
-                    Continue with Validated Files →
-                  </Link>
-                )}
               </div>
             </>
           )}
