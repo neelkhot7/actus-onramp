@@ -118,7 +118,7 @@ export const exportModeDescriptions: Record<ExportMode, string> = {
   
   "actus-native":
     "ACTUS GitHub-compatible format. Strict enum validation and conversion. " +
-    "Numbers serialized as strings. Dates as full ISO 8601 timestamps. " +
+    "Numeric fields emitted as JSON numbers. Dates as full ISO 8601 timestamps. " +
     "Compatible with ACTUS Service Community Edition simulation.",
 };
 

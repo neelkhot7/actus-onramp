@@ -21,7 +21,7 @@ import {
  */
 export interface ActusNativePamContract {
   // Mandatory fields in ACTUS
-  contractIdentifier: string;
+  contractID: string;
   contractType: string;
   contractRole: string;
   currency: string;
@@ -30,9 +30,9 @@ export interface ActusNativePamContract {
   initialExchangeDate: string;
   maturityDate: string;
   
-  // Numeric values as strings
-  notionalPrincipal: string;
-  nominalInterestRate: string;
+  // Numeric values as JSON numbers (engine-safe)
+  notionalPrincipal: number;
+  nominalInterestRate: number;
   
   // ACTUS-native enums
   dayCountConvention: string;
@@ -40,13 +40,6 @@ export interface ActusNativePamContract {
   
   // Optional anchor date for cycles
   cycleAnchorDateOfInterestPayment?: string;
-  
-  // Metadata
-  metadata?: {
-    exportMode: "actus-native";
-    exportedAt: string;
-    source: "actus-onramp";
-  };
 }
 
 /**
@@ -75,37 +68,37 @@ export function formatActusDate(dateStr: string): string {
 }
 
 /**
- * Format a numeric value as string, preserving decimal precision.
- * 
- * ACTUS requires numeric values serialized as strings to avoid
- * floating-point precision issues in JSON.
+ * Format a numeric value as a JSON number.
  * 
  * @param value - Numeric value
- * @returns String representation
+ * @returns Numeric representation
  */
-export function formatActusNumber(value: string | number): string {
+export function formatActusNumber(value: string | number): number {
   if (typeof value === "string") {
     // Remove commas, percentage signs
-    let cleaned = value.replace(/,/g, "").replace(/%/g, "").trim();
+    const cleaned = value.replace(/,/g, "").replace(/%/g, "").trim();
     
     // Validate it's actually numeric
-    if (Number.isNaN(parseFloat(cleaned))) {
+    const parsed = Number.parseFloat(cleaned);
+    if (Number.isNaN(parsed)) {
       throw new Error(`Invalid numeric value: "${value}"`);
     }
     
-    return cleaned;
+    return parsed;
   }
   
   if (typeof value === "number") {
-    return value.toString();
+    if (!Number.isFinite(value)) {
+      throw new Error(`Invalid numeric value: ${value}`);
+    }
+    return value;
   }
   
   throw new Error(`Cannot format value: ${value}`);
 }
 
-function formatActusRate(value: string | number): string {
-  const cleaned = formatActusNumber(value);
-  const numeric = parseFloat(cleaned);
+function formatActusRate(value: string | number): number {
+  const numeric = formatActusNumber(value);
 
   if (Number.isNaN(numeric)) {
     throw new Error(`Invalid numeric value: "${value}"`);
@@ -115,7 +108,7 @@ function formatActusRate(value: string | number): string {
     throw new Error("nominalInterestRate must be a decimal rate less than 1 (e.g., 0.06)");
   }
 
-  return cleaned;
+  return numeric;
 }
 
 const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
@@ -174,7 +167,7 @@ export function buildActusNativePamContract(
     throw new Error("maturityDate is required and must be valid");
   }
   
-  // Numeric values as strings
+  // Numeric values as JSON numbers
   const notionalPrincipal = formatActusNumber(attributes.notionalPrincipal);
   const nominalInterestRate = formatActusRate(attributes.nominalInterestRate);
   
@@ -192,7 +185,7 @@ export function buildActusNativePamContract(
   
   // Build contract object
   const contract: ActusNativePamContract = {
-    contractIdentifier: id,
+    contractID: id,
     contractType,
     contractRole,
     currency,
@@ -205,13 +198,6 @@ export function buildActusNativePamContract(
     
     // Cycle anchor date defaults to initial exchange date
     cycleAnchorDateOfInterestPayment: initialExchangeDate,
-    
-    // Metadata
-    metadata: {
-      exportMode: "actus-native",
-      exportedAt: new Date().toISOString(),
-      source: "actus-onramp",
-    },
   };
   
   return contract;
@@ -234,7 +220,7 @@ export function validateActusNativePamContract(
   
   // Check mandatory fields
   const mandatoryFields = [
-    "contractIdentifier",
+    "contractID",
     "contractType",
     "contractRole",
     "currency",
@@ -253,8 +239,8 @@ export function validateActusNativePamContract(
   }
   
   // Validate field types
-  if (typeof obj.contractIdentifier !== "string") {
-    throw new Error("contractIdentifier must be a string");
+  if (typeof obj.contractID !== "string") {
+    throw new Error("contractID must be a string");
   }
   
   if (typeof obj.contractType !== "string") {
@@ -277,11 +263,11 @@ export function validateActusNativePamContract(
     throw new Error("maturityDate must be a string");
   }
   
-  if (typeof obj.notionalPrincipal !== "string") {
-    throw new Error("notionalPrincipal must be a string (numeric value serialized as string)");
+  if (typeof obj.notionalPrincipal !== "number" || !Number.isFinite(obj.notionalPrincipal)) {
+    throw new Error("notionalPrincipal must be a finite number");
   }
   
-  if (typeof obj.nominalInterestRate !== "string") {
-    throw new Error("nominalInterestRate must be a string (numeric value serialized as string)");
+  if (typeof obj.nominalInterestRate !== "number" || !Number.isFinite(obj.nominalInterestRate)) {
+    throw new Error("nominalInterestRate must be a finite number");
   }
 }

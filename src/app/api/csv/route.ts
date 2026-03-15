@@ -6,10 +6,12 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   const formData = await req.formData();
-  const file = formData.get("file");
+  const files = formData.getAll("files").filter((entry): entry is File => entry instanceof File);
+  const fallbackFile = formData.get("file");
   const portfolioId = formData.get("portfolioId");
+  const uploadFiles = files.length > 0 ? files : fallbackFile instanceof File ? [fallbackFile] : [];
 
-  if (!file || !(file instanceof File)) {
+  if (uploadFiles.length === 0) {
     return NextResponse.json({ error: "A CSV, XLSX, or JSON file is required" }, { status: 400 });
   }
 
@@ -21,25 +23,45 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const parsed = await parseUploadedFile(file);
-    const uploadId = crypto.randomUUID();
+    const uploadResults = [] as Array<{
+      uploadId: string;
+      fileType: string;
+      filename: string;
+      columns: string[];
+      sampleRows: Record<string, string>[];
+      totalRows: number;
+    }>;
 
-    await createUpload({
-      id: uploadId,
-      filename: file.name ?? `upload.${parsed.fileType}`,
-      fileType: parsed.fileType,
-      portfolioId: typeof portfolioId === "string" ? portfolioId : null,
-      columns: parsed.columns,
-      sampleRows: parsed.rows,
-    });
+    for (const file of uploadFiles) {
+      const parsed = await parseUploadedFile(file);
+      const uploadId = crypto.randomUUID();
+
+      await createUpload({
+        id: uploadId,
+        filename: file.name ?? `upload.${parsed.fileType}`,
+        fileType: parsed.fileType,
+        portfolioId: typeof portfolioId === "string" ? portfolioId : null,
+        columns: parsed.columns,
+        sampleRows: parsed.rows,
+      });
+
+      uploadResults.push({
+        uploadId,
+        fileType: parsed.fileType,
+        filename: file.name ?? `upload.${parsed.fileType}`,
+        columns: parsed.columns,
+        sampleRows: parsed.rows.slice(0, 5),
+        totalRows: parsed.rows.length,
+      });
+    }
+
+    const primaryUpload = uploadResults[0];
 
     return NextResponse.json({
-      uploadId,
+      ...(uploadResults.length === 1 ? primaryUpload : {}),
       portfolioId: typeof portfolioId === "string" ? portfolioId : null,
-      fileType: parsed.fileType,
-      columns: parsed.columns,
-      sampleRows: parsed.rows.slice(0, 5),
-      totalRows: parsed.rows.length,
+      uploads: uploadResults,
+      totalFiles: uploadResults.length,
     });
   } catch (err) {
     return NextResponse.json(

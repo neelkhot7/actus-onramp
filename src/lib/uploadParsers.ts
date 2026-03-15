@@ -87,13 +87,15 @@ function normalizeRecords(
   fileType: ParsedUpload["fileType"],
   records: Record<string, unknown>[]
 ): ParsedUpload {
+  const normalizedRecords = records.map((record) => normalizeContractIdentifierAliases(record));
+
   const columns = Array.from(
     new Set(
-      records.flatMap((record) => Object.keys(record))
+      normalizedRecords.flatMap((record) => Object.keys(record))
     )
   );
 
-  const rows = records.map((record) =>
+  const rows = normalizedRecords.map((record) =>
     Object.fromEntries(
       columns.map((column) => [column, stringifyValue(record[column])])
     )
@@ -104,6 +106,33 @@ function normalizeRecords(
     columns,
     rows,
   };
+}
+
+function normalizeContractIdentifierAliases(record: Record<string, unknown>): Record<string, unknown> {
+  const normalizedRecord = { ...record };
+  const identifier = pickContractIdentifier(record.contractIdentifier, record.contractID);
+
+  if (identifier) {
+    normalizedRecord.contractIdentifier = identifier;
+    normalizedRecord.contractID = identifier;
+  }
+
+  return normalizedRecord;
+}
+
+function pickContractIdentifier(...candidates: unknown[]): string | null {
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === null) {
+      continue;
+    }
+
+    const normalized = String(candidate).trim();
+    if (normalized.length > 0) {
+      return normalized;
+    }
+  }
+
+  return null;
 }
 
 function stringifyValue(value: unknown): string {

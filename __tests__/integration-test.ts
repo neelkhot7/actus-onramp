@@ -61,8 +61,8 @@ console.log(`   Date: 2025-01-01 → ${formattedDate}`);
 console.log(`   Format correct (has T00:00:00): ${formattedDate.includes("T00:00:00") ? "✓" : "✗"}`);
 
 const formattedNumber = formatActusNumber("1000000");
-console.log(`   Number: 1000000 → "${formattedNumber}" (type: string)`);
-console.log(`   Is string: ${typeof formattedNumber === "string" ? "✓" : "✗"}`);
+console.log(`   Number: 1000000 → ${formattedNumber} (type: number)`);
+console.log(`   Is number: ${typeof formattedNumber === "number" ? "✓" : "✗"}`);
 
 console.log("");
 
@@ -93,13 +93,13 @@ console.log("------------------------------------");
 
 const nativeExport = exportPamContract(testAttributes, "actus-native") as any;
 console.log(`   Contract Type: ${nativeExport.contractType}`);
-console.log(`   Notional: "${nativeExport.notionalPrincipal}" (type: ${typeof nativeExport.notionalPrincipal})`);
+console.log(`   Notional: ${nativeExport.notionalPrincipal} (type: ${typeof nativeExport.notionalPrincipal})`);
 console.log(`   Date Format: ${nativeExport.initialExchangeDate}`);
 console.log(`   Day Count: ${nativeExport.dayCountConvention} (ACTUS native)`);
 console.log(`   Cycle: ${nativeExport.cycleOfInterestPayment} (ACTUS native)`);
 
 const isNativeCorrect =
-  typeof nativeExport.notionalPrincipal === "string" &&
+  typeof nativeExport.notionalPrincipal === "number" &&
   nativeExport.initialExchangeDate === "2025-01-01T00:00:00" &&
   nativeExport.dayCountConvention === "A365" &&
   nativeExport.cycleOfInterestPayment === "P1YL0";
@@ -135,11 +135,11 @@ console.log("---------------------");
 try {
   const nativeContract = buildActusNativePamContract(testAttributes);
   console.log(`   ✓ ACTUS native contract built successfully`);
-  console.log(`   Contract Identifier: ${nativeContract.contractIdentifier}`);
+  console.log(`   Contract ID: ${nativeContract.contractID}`);
   console.log(`   Mandatory fields present: ✓`);
   console.log(`   Enums converted: ✓`);
   console.log(`   Dates formatted: ✓`);
-  console.log(`   Numbers as strings: ✓`);
+  console.log(`   Numbers as JSON numbers: ✓`);
 } catch (err) {
   console.log(`   ✗ Error: ${err instanceof Error ? err.message : "Unknown"}`);
 }

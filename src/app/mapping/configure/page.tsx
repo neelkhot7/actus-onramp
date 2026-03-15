@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { PamMapping, pamRequiredAttributes, suggestPamMapping } from "@/lib/actus/pam";
 import {
@@ -10,7 +10,9 @@ import {
   PamOptionalAttributeKey,
   PamOptionalGroupKey,
   PamOptionalMappings,
+  suggestPamOptionalMappings,
 } from "@/lib/actus/optionalAttributes";
+import WorkflowProgress from "@/components/WorkflowProgress";
 
 // Skip static generation for this page since it uses query parameters
 export const dynamic = "force-dynamic";
@@ -39,9 +41,11 @@ function toLabel(key: string): string {
 }
 
 function MappingConfigurePageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const uploadId = searchParams.get("uploadId");
   const portfolioId = searchParams.get("portfolioId");
+  const queue = searchParams.get("queue");
   const contractType = searchParams.get("contractType") ?? "PAM";
 
   const [upload, setUpload] = useState<UploadPayload | null>(null);
@@ -60,11 +64,19 @@ function MappingConfigurePageContent() {
   );
   const [mappingId, setMappingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveProgress, setSaveProgress] = useState(0);
+  const [saveStatus, setSaveStatus] = useState("Saving mapping...");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!uploadId) return;
+
     const fetchUpload = async () => {
+      // Reset per-upload state so navigating between files in the same session
+      // cannot reuse a stale mapping from a previous upload.
+      setMappingId(null);
+      setError(null);
+
       const res = await fetch(`/api/csv?uploadId=${uploadId}`);
       if (!res.ok) {
         setError("Could not load upload metadata.");
@@ -72,13 +84,39 @@ function MappingConfigurePageContent() {
       }
       const data = (await res.json()) as UploadPayload;
       setUpload(data);
-      setMapping((prev) => ({ ...suggestPamMapping(data.columns), contractType: prev.contractType }));
+      setMapping((prev) => {
+        const nextRequired = { ...suggestPamMapping(data.columns), contractType: prev.contractType };
+        const reservedColumns = Object.entries(nextRequired)
+          .filter(([key, value]) => key !== "contractType" && key !== "dayCountConvention" && Boolean(value))
+          .map(([, value]) => value as string);
+        const suggestedOptional = suggestPamOptionalMappings(data.columns, reservedColumns);
+
+        setOptionalMappings(suggestedOptional);
+        setEnabledOptionalAttributes(
+          Object.fromEntries(
+            Object.keys(suggestedOptional).map((optionalKey) => [optionalKey, true])
+          ) as Partial<Record<PamOptionalAttributeKey, boolean>>
+        );
+
+        setExpandedOptionalGroups((current) => {
+          const next = { ...current };
+          Object.entries(PAM_OPTIONAL_GROUPS).forEach(([groupKey, attrs]) => {
+            if (attrs.some((attr) => Boolean(suggestedOptional[attr]))) {
+              next[groupKey as PamOptionalGroupKey] = true;
+            }
+          });
+          return next;
+        });
+
+        return nextRequired;
+      });
     };
     fetchUpload();
   }, [uploadId]);
 
   const sampleRow = useMemo(() => upload?.sampleRows?.[0] ?? null, [upload]);
   const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
+  const queueSuffix = queue ? `&queue=${encodeURIComponent(queue)}` : "";
 
   const availableColumns = useMemo(() => {
     if (!upload) return {};
@@ -169,6 +207,8 @@ function MappingConfigurePageContent() {
       return;
     }
     setSaving(true);
+    setSaveProgress(15);
+    setSaveStatus("Submitting mapping...");
     setError(null);
 
     const res = await fetch("/api/mapping", {
@@ -197,9 +237,13 @@ function MappingConfigurePageContent() {
       return;
     }
 
+    setSaveProgress(75);
+    setSaveStatus("Finalizing mapping...");
     const data = (await res.json()) as MappingResponse;
+    setSaveProgress(100);
+    setSaveStatus("Mapping saved.");
     setMappingId(data.mappingId);
-    setSaving(false);
+    router.push(`/validate?uploadId=${uploadId}&mappingId=${data.mappingId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`);
   };
 
   return (
@@ -211,7 +255,7 @@ function MappingConfigurePageContent() {
             <p className="text-sm">Select which columns from your CSV correspond to each required ACTUS attribute.</p>
           </div>
           {mappingId && (
-            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}`}>
+            <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`}>
               Next: Validate →
             </Link>
           )}
@@ -262,11 +306,6 @@ function MappingConfigurePageContent() {
                           </option>
                         ))}
                       </select>
-                    )}
-                    {attr.key === "cycleOfInterestPayment" && (
-                      <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
-                        Hint: Use ACTUS cycles like P1Y, P6M, P3M (avoid labels like &quot;Annual&quot;).
-                      </p>
                     )}
                   </div>
                 ))}
@@ -406,13 +445,21 @@ function MappingConfigurePageContent() {
             )}
 
             <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
-              <Link className="button secondary" href={`/mapping?uploadId=${uploadId}&contractType=${contractType}${portfolioSuffix}`}>
+              <Link className="button secondary" href={`/mapping?uploadId=${uploadId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`}>
                 Previous
               </Link>
               <button className="button" onClick={handleSave} disabled={saving || !upload}>
                 {saving ? "Saving Mapping..." : "Save Mapping"}
               </button>
             </div>
+            {saving && (
+              <WorkflowProgress
+                activeStage="mapping"
+                busy
+                percent={saveProgress}
+                message={saveStatus}
+              />
+            )}
           </>
         ) : null}
 
@@ -421,7 +468,7 @@ function MappingConfigurePageContent() {
         {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
 
         {mappingId && (
-          <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}`}>
+          <Link className="button" href={`/validate?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`}>
             Next
           </Link>
         )}

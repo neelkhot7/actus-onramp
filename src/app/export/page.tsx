@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 import type { ExportMode } from "@/lib/actus/export";
+import WorkflowProgress from "@/components/WorkflowProgress";
 
 // Skip static generation for this page since it uses query parameters
 export const dynamic = "force-dynamic";
@@ -17,11 +18,53 @@ type ExportResponse = {
   sourceUploads?: number;
   contractsGenerated: number;
   validationErrors: PortfolioValidationError[];
+  defaultedRows?: DefaultedValueRecord[];
   contracts: Record<string, unknown>[];
   contractLineage?: ContractLineageRecord[];
   portfolioCashflowSummary: PortfolioCashflowSummaryRow[];
+  simulation?: ActusSimulationResult | null;
+  lightweight?: boolean;
+  downloadUrl?: string;
+  defaultedRowsCount?: number;
   exportMode?: ExportMode;
   message?: string;
+};
+
+type ActusSimulationEvent = {
+  type: string;
+  time: string;
+  payoff: number;
+  currency: string;
+  nominalValue: number;
+  nominalRate: number;
+  nominalAccrued: number;
+};
+
+type ActusSimulationStream = {
+  contractID: string;
+  status: string;
+  message: string;
+  events: ActusSimulationEvent[];
+};
+
+type ActusSimulationResult = {
+  requested: boolean;
+  endpoint: string;
+  ok: boolean;
+  succeeded: number;
+  failed: number;
+  results: ActusSimulationStream[];
+  error?: string;
+};
+
+type DefaultedValueRecord = {
+  rowIndex: number;
+  contractIdentifier: string;
+  uploadId: string;
+  filename: string;
+  field: string;
+  defaultedTo: string;
+  sourceValue: string;
 };
 
 type ContractLineageRecord = {
@@ -59,35 +102,163 @@ type PortfolioCashflowSummaryRow = {
   contractCount: number;
 };
 
+type InsightPanel = "lineage" | "cashflow" | "native";
+
 function ExportPageContent() {
   const searchParams = useSearchParams();
   const uploadId = searchParams.get("uploadId");
   const mappingId = searchParams.get("mappingId");
   const portfolioId = searchParams.get("portfolioId");
   const contractType = searchParams.get("contractType") ?? "PAM";
+  // Upload IDs from the current session — used to scope portfolio exports to only
+  // the files uploaded this session, not all historical uploads for the portfolio.
+  const queueParam = searchParams.get("queue");
+  const sessionUploadIds = queueParam
+    ? queueParam.split(",").map((s) => s.trim()).filter(Boolean)
+    : null;
 
   const [exportMode, setExportMode] = useState<ExportMode>("simple");
+  const [simulationLoading, setSimulationLoading] = useState(false);
+  const [simulationProgress, setSimulationProgress] = useState(0);
+  const [simulationStatus, setSimulationStatus] = useState("Ready to run simulation.");
+  const [isSimulationExpanded, setIsSimulationExpanded] = useState(true);
+  const [simulationPage, setSimulationPage] = useState(1);
 
   const [exportResult, setExportResult] = useState<ExportResponse | null>(null);
   const [validationResult, setValidationResult] = useState<ValidationResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportStatus, setExportStatus] = useState("Preparing export...");
   const [error, setError] = useState<string | null>(null);
   const [downloadFileName, setDownloadFileName] = useState("");
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
-  const [isCashflowExpanded, setIsCashflowExpanded] = useState(false);
-  const [isNativeVerificationExpanded, setIsNativeVerificationExpanded] = useState(false);
-  const [isLineageExpanded, setIsLineageExpanded] = useState(false);
+  const [activeInsightPanel, setActiveInsightPanel] = useState<InsightPanel | null>(null);
+  const [isSkippedRowsExpanded, setIsSkippedRowsExpanded] = useState(false);
+  const [isDefaultedValuesExpanded, setIsDefaultedValuesExpanded] = useState(false);
   const [selectedLineageContractId, setSelectedLineageContractId] = useState<string>("");
 
   const isPreviewOnly = contractType !== "PAM";
   const previewTooltip =
     "Schema visible for education and planning. Validation/export intentionally disabled.";
 
-  const postExport = async (mode: ExportMode) => {
+  const runExport = async () => {
+    if (!portfolioId && (!uploadId || !mappingId)) {
+      setError("Missing portfolioId or uploadId + mappingId.");
+      return;
+    }
+    if (isPreviewOnly) {
+      setError("Export is disabled for preview-only contract types.");
+      return;
+    }
+    setLoading(true);
+    setExportProgress(15);
+    setExportStatus("Submitting export request...");
+    setError(null);
+    setExportResult(null);
+    setValidationResult(null);
+    setActiveInsightPanel(null);
+    setIsSkippedRowsExpanded(false);
+    setIsDefaultedValuesExpanded(false);
+    setSelectedLineageContractId("");
+    setSimulationLoading(false);
+    setSimulationProgress(0);
+    setSimulationStatus("Ready to run simulation.");
+    setIsSimulationExpanded(true);
+    setSimulationPage(1);
+
+    const primary = await postExport(exportMode);
+    if (!primary.ok) {
+      setError(primary.error);
+      if (primary.validation) {
+        setValidationResult(primary.validation);
+      }
+      setLoading(false);
+      return;
+    }
+
+    setExportProgress(85);
+    setExportStatus("Building final JSON payload...");
+    setExportResult(primary.data);
+    setDownloadFileName(buildPortfolioFileName(primary.data.portfolioIdentifier, primary.data.exportMode));
+    setExportProgress(100);
+    setExportStatus("Export complete.");
+    setLoading(false);
+  };
+
+  const runSimulation = async () => {
+    if (!exportResult) {
+      setError("Generate ACTUS JSON first, then run simulation.");
+      return;
+    }
+
+    if (exportMode !== "actus-native") {
+      setError("Simulation is available only for ACTUS Native exports.");
+      return;
+    }
+
+    if (!portfolioId && (!uploadId || !mappingId)) {
+      setError("Missing portfolioId or uploadId + mappingId.");
+      return;
+    }
+
+    if (!Array.isArray(exportResult.contracts) || exportResult.contracts.length === 0) {
+      if (exportResult.lightweight) {
+        setError("Simulation is disabled in lightweight export mode. Re-run export for a single file to simulate inline.");
+        return;
+      }
+      setError("No generated contracts found to simulate.");
+      return;
+    }
+
+    setSimulationLoading(true);
+    setSimulationProgress(20);
+    setSimulationStatus("Submitting ACTUS simulation request...");
+    setIsSimulationExpanded(true);
+    setSimulationPage(1);
+    setError(null);
+    setExportResult((current) => (current ? { ...current, simulation: null } : current));
+
+    const simulationRun = await fetch("/api/actus/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contracts: exportResult.contracts }),
+    });
+
+    const simulationPayload = await simulationRun.json().catch(() => null) as ActusSimulationResult | { error?: string } | null;
+
+    if (!simulationRun.ok || !simulationPayload || !("requested" in simulationPayload)) {
+      const fallbackError = simulationPayload && "error" in simulationPayload
+        ? simulationPayload.error
+        : "Simulation failed";
+      setError(fallbackError ?? "Simulation failed");
+      setSimulationProgress(100);
+      setSimulationStatus("Simulation failed.");
+      setSimulationLoading(false);
+      return;
+    }
+
+    setExportResult((current) => current ? { ...current, simulation: simulationPayload } : current);
+    setSimulationProgress(100);
+    setSimulationStatus("Simulation complete.");
+    setSimulationLoading(false);
+  };
+
+  const postExport = async (mode: ExportMode, simulate = false) => {
     const res = await fetch("/api/export", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uploadId, mappingId, portfolioId, contractType, mode }),
+      body: JSON.stringify({
+        uploadId,
+        mappingId,
+        portfolioId,
+        // When a queue of upload IDs is present, scope the export to only those
+        // uploads so an "existing portfolio" doesn't pull in historical files.
+        uploadIds: sessionUploadIds && sessionUploadIds.length > 0 ? sessionUploadIds : undefined,
+        contractType,
+        mode,
+        simulate,
+        lightweight: Boolean(portfolioId),
+      }),
     });
 
     const payload = await res.json().catch(() => null);
@@ -103,39 +274,26 @@ function ExportPageContent() {
     return { ok: true as const, data: payload as ExportResponse };
   };
 
-  const runExport = async () => {
-    if (!portfolioId && (!uploadId || !mappingId)) {
-      setError("Missing portfolioId or uploadId + mappingId.");
-      return;
-    }
-    if (isPreviewOnly) {
-      setError("Export is disabled for preview-only contract types.");
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setExportResult(null);
-    setValidationResult(null);
-    setIsLineageExpanded(false);
-    setSelectedLineageContractId("");
-
-    const primary = await postExport(exportMode);
-    if (!primary.ok) {
-      setError(primary.error);
-      if (primary.validation) {
-        setValidationResult(primary.validation);
-      }
-      setLoading(false);
-      return;
-    }
-
-    setExportResult(primary.data);
-    setDownloadFileName(buildPortfolioFileName(primary.data.portfolioIdentifier, primary.data.exportMode));
-    setLoading(false);
-  };
-
-  const downloadJson = () => {
+  const downloadJson = async () => {
     if (!exportResult) return;
+
+    if (exportResult.lightweight && exportResult.downloadUrl) {
+      const response = await fetch(exportResult.downloadUrl);
+      if (!response.ok) {
+        setError("Could not download export file. Please regenerate export and try again.");
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = normalizeDownloadFileName(downloadFileName, buildPortfolioFileName(contractType, exportResult.exportMode));
+      link.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
     const blob = new Blob([JSON.stringify(buildPortfolioPayload(exportResult), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -147,10 +305,31 @@ function ExportPageContent() {
 
   const copyToClipboard = async () => {
     if (!exportResult) return;
+
+    if (exportResult.lightweight) {
+      setError("Copy to clipboard is disabled in lightweight mode. Please use Download as JSON.");
+      return;
+    }
+
     await navigator.clipboard.writeText(JSON.stringify(buildPortfolioPayload(exportResult), null, 2));
     setCopyState("copied");
     window.setTimeout(() => setCopyState("idle"), 1500);
   };
+
+  const hasLineage = (exportResult?.contractLineage?.length ?? 0) > 0;
+  const hasCashflow = (exportResult?.portfolioCashflowSummary.length ?? 0) > 0;
+  const hasNativeVerification = exportMode === "actus-native" && !!exportResult;
+  const insightPanelCount = Number(hasLineage) + Number(hasCashflow) + Number(hasNativeVerification);
+  const isInsightExpanded = activeInsightPanel !== null;
+  const simulationResults = exportResult?.simulation?.results ?? [];
+  const simulationRowsPerPage = 100;
+  const simulationTotalPages = Math.max(1, Math.ceil(simulationResults.length / simulationRowsPerPage));
+  const simulationSafePage = Math.min(simulationPage, simulationTotalPages);
+  const simulationPageStart = (simulationSafePage - 1) * simulationRowsPerPage;
+  const simulationPageResults = simulationResults.slice(
+    simulationPageStart,
+    simulationPageStart + simulationRowsPerPage
+  );
 
   return (
     <div className="stack gap-md">
@@ -160,15 +339,12 @@ function ExportPageContent() {
             <h2>Step 5: Export ACTUS JSON</h2>
             <p className="text-sm">Generate and download your data as an ACTUS-compliant JSON contract.</p>
           </div>
+          {exportMode === "actus-native" && (
+            <span className="badge">ACTUS Native</span>
+          )}
         </div>
         <div className="stack gap-md">
           <div className="stack">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-              <p className="text-sm" style={{ margin: 0 }}>Export mode</p>
-              {exportMode === "actus-native" && (
-                <span className="badge">ACTUS Native</span>
-              )}
-            </div>
             <div className="radio-group export-mode-grid">
               <label className="radio-option">
                 <input
@@ -180,7 +356,6 @@ function ExportPageContent() {
                 />
                 <div>
                   <div style={{ fontWeight: 600, marginBottom: "2px" }}>Simple (Human-Readable)</div>
-                  <div className="text-sm">Numbers as numbers, dates as YYYY-MM-DD, internal enums.</div>
                 </div>
               </label>
               <label className="radio-option">
@@ -193,16 +368,27 @@ function ExportPageContent() {
                 />
                 <div>
                   <div style={{ fontWeight: 600, marginBottom: "2px" }}>ACTUS Native (Production)</div>
-                  <div className="text-sm">Strings for numbers, full ISO timestamps, ACTUS-native enums.</div>
                 </div>
               </label>
             </div>
           </div>
           <div title={isPreviewOnly ? previewTooltip : undefined}>
             <button className="button" onClick={runExport} disabled={loading || isPreviewOnly} style={{ width: "100%" }}>
-              {isPreviewOnly ? "Export Disabled (Preview Only)" : loading ? "Generating ACTUS JSON..." : "Generate JSON"}
+              {isPreviewOnly
+                ? "Export Disabled (Preview Only)"
+                : loading
+                  ? "Generating ACTUS JSON..."
+                  : "Generate JSON"}
             </button>
           </div>
+          {loading && (
+            <WorkflowProgress
+              activeStage="json"
+              busy
+              percent={exportProgress}
+              message={exportStatus}
+            />
+          )}
         </div>
         {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
@@ -256,6 +442,11 @@ function ExportPageContent() {
               <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
                 Rows skipped: <strong>{exportResult.validationErrors.length}</strong>
               </p>
+              {exportResult.lightweight && (
+                <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
+                  Lightweight mode enabled for faster portfolio response. Full JSON is available via Download.
+                </p>
+              )}
               <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
                 Export Mode: <strong>{exportMode === "actus-native" ? "ACTUS Native" : "Simple"}</strong>
               </p>
@@ -286,61 +477,194 @@ function ExportPageContent() {
             </div>
           </div>
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "space-between", width: "100%" }}>
-            <button className="button" onClick={downloadJson}>
-              📥 Download JSON
+            <button className="button" onClick={() => void downloadJson()}>
+              Download as JSON
             </button>
             <button
               className={`button secondary ${copyState === "copied" ? "copied-feedback" : ""}`}
               onClick={copyToClipboard}
+              disabled={Boolean(exportResult.lightweight)}
             >
-              {copyState === "copied" ? "✓ Copied" : "📋 Copy to Clipboard"}
+              {copyState === "copied" ? "Copied" : "Copy to Clipboard"}
             </button>
+            {exportMode === "actus-native" && !exportResult.lightweight && (
+              <button className="button" onClick={runSimulation} disabled={simulationLoading || loading}>
+                {simulationLoading ? "Running Simulation..." : "Run Simulation"}
+              </button>
+            )}
           </div>
+          {simulationLoading && (
+            <WorkflowProgress
+              activeStage="simulation"
+              busy
+              percent={simulationProgress}
+              message={simulationStatus}
+            />
+          )}
           <p className="text-sm">This ACTUS-compliant JSON is ready for the ACTUS Service.</p>
         </div>
       )}
 
-      {exportResult && exportResult.validationErrors.length > 0 && (
-        <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
-          <h3 style={{ color: "var(--warning)", margin: 0 }}>Skipped Rows</h3>
+      {exportResult?.simulation?.requested && (
+        <div
+          className="card stack gap-md"
+          style={{
+            borderColor: exportResult.simulation.ok ? "var(--success)" : "var(--warning)",
+            width: "1152px",
+            maxWidth: "100%",
+            height: isSimulationExpanded ? "750px" : "162.38px",
+            maxHeight: isSimulationExpanded ? "750px" : "162.38px",
+            overflow: "hidden",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+            <h3 style={{ margin: 0 }}>ACTUS Simulation Result</h3>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => setIsSimulationExpanded((prev) => !prev)}
+            >
+              {isSimulationExpanded ? "Collapse" : "Expand"}
+            </button>
+          </div>
           <p className="text-sm" style={{ margin: 0 }}>
-            Invalid rows were skipped and did not block generation of valid contracts.
+            This simulation is only valid for PAM Contracts.
           </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {exportResult.validationErrors.map((validationError) => (
-              <div
-                key={`${validationError.rowIndex}-${validationError.contractIdentifier}`}
-                style={{
-                  padding: "12px",
-                  background: "rgba(234, 88, 12, 0.08)",
-                  border: "1px solid rgba(234, 88, 12, 0.25)",
-                  borderRadius: "8px",
-                  fontSize: "14px",
-                }}
-              >
-                <strong>Row {validationError.rowIndex}</strong>
-                <div style={{ marginTop: "4px", color: "var(--muted)" }}>
-                  {validationError.contractIdentifier}
+          {isSimulationExpanded && (
+            <>
+              <p className="text-sm" style={{ margin: 0 }}>
+                Endpoint: <strong>{exportResult.simulation.endpoint}</strong>
+              </p>
+              <div className="field-grid" style={{ gap: "12px" }}>
+                <div className="card" style={{ padding: "14px", boxShadow: "none", background: "#f8fafc" }}>
+                  <div className="text-sm">Succeeded</div>
+                  <strong>{exportResult.simulation.succeeded}</strong>
                 </div>
-                {validationError.filename && (
-                  <div style={{ marginTop: "4px", color: "var(--muted)" }}>
-                    Source: {validationError.filename}
-                  </div>
-                )}
-                <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                  {validationError.errors.map((err, index) => (
-                    <div key={`${validationError.rowIndex}-${err.field}-${index}`}>
-                      <strong>{err.field}:</strong> {err.message}
-                    </div>
-                  ))}
+                <div className="card" style={{ padding: "14px", boxShadow: "none", background: "#f8fafc" }}>
+                  <div className="text-sm">Failed</div>
+                  <strong>{exportResult.simulation.failed}</strong>
                 </div>
               </div>
-            ))}
-          </div>
+              {exportResult.simulation.error && (
+                <p className="text-error" style={{ fontWeight: 600, margin: 0 }}>
+                  {exportResult.simulation.error}
+                </p>
+              )}
+              {simulationResults.length > 0 && (
+                <>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
+                    <p className="text-sm" style={{ margin: 0 }}>
+                      Showing {simulationPageStart + 1}-{Math.min(simulationPageStart + simulationRowsPerPage, simulationResults.length)} of {simulationResults.length}
+                    </p>
+                    <label style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span className="text-sm">Batch</span>
+                      <select
+                        value={simulationSafePage}
+                        onChange={(e) => setSimulationPage(Number(e.target.value))}
+                      >
+                        {Array.from({ length: simulationTotalPages }, (_, idx) => {
+                          const page = idx + 1;
+                          const start = idx * simulationRowsPerPage + 1;
+                          const end = Math.min((idx + 1) * simulationRowsPerPage, simulationResults.length);
+                          return (
+                            <option key={page} value={page}>
+                              {start}-{end}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  </div>
+                <div className="table-wrap" style={{ maxHeight: "520px", overflowY: "auto" }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Contract ID</th>
+                        <th>Status</th>
+                        <th>Events</th>
+                        <th>Message</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {simulationPageResults.map((entry) => (
+                        <tr key={entry.contractID}>
+                          <td>{entry.contractID}</td>
+                          <td>{entry.status}</td>
+                          <td>{entry.events.length}</td>
+                          <td>{entry.message || "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                </>
+              )}
+            </>
+          )}
         </div>
       )}
 
-      {exportResult && (
+      {exportResult && exportResult.validationErrors.length > 0 && (
+        <div
+          className="card stack gap-md"
+          style={{
+            borderColor: "var(--warning)",
+            background: "rgba(234, 88, 12, 0.06)",
+            ...(isSkippedRowsExpanded
+              ? { height: "750px", maxHeight: "750px", overflow: "hidden" }
+              : {}),
+          }}
+        >
+          <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+            <h3 style={{ color: "var(--warning)", margin: 0 }}>Skipped Rows ({exportResult.validationErrors.length})</h3>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => setIsSkippedRowsExpanded((prev) => !prev)}
+            >
+              {isSkippedRowsExpanded ? "Collapse" : "Expand"}
+            </button>
+          </div>
+          <p className="text-sm" style={{ margin: 0 }}>
+            Invalid rows were skipped and did not block generation of valid contracts.
+          </p>
+          {isSkippedRowsExpanded && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", maxHeight: "570px", paddingRight: "4px" }}>
+              {exportResult.validationErrors.map((validationError) => (
+                <div
+                  key={`${validationError.rowIndex}-${validationError.contractIdentifier}`}
+                  style={{
+                    padding: "12px",
+                    background: "rgba(234, 88, 12, 0.08)",
+                    border: "1px solid rgba(234, 88, 12, 0.25)",
+                    borderRadius: "8px",
+                    fontSize: "14px",
+                  }}
+                >
+                  <strong>Row {validationError.rowIndex}</strong>
+                  <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                    {validationError.contractIdentifier}
+                  </div>
+                  {validationError.filename && (
+                    <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                      Source: {validationError.filename}
+                    </div>
+                  )}
+                  <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {validationError.errors.map((err, index) => (
+                      <div key={`${validationError.rowIndex}-${err.field}-${index}`}>
+                        <strong>{err.field}:</strong> {err.message}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {exportResult && !exportResult.lightweight && (
         <div className="card stack gap-md">
           <h3>Generated Portfolio (JSON)</h3>
           <pre
@@ -361,169 +685,288 @@ function ExportPageContent() {
         </div>
       )}
 
-      {exportResult && (exportResult.contractLineage?.length ?? 0) > 0 && (
-        <div className="card stack gap-md" style={{ borderColor: "var(--accent)" }}>
+      {exportResult && (exportResult.defaultedRows?.length ?? 0) > 0 && (
+        <div
+          className="card stack gap-md"
+          style={{
+            borderColor: "var(--warning)",
+            background: "rgba(234, 88, 12, 0.06)",
+            ...(isDefaultedValuesExpanded
+              ? { height: "750px", maxHeight: "750px", overflow: "hidden" }
+              : {}),
+          }}
+        >
           <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-            <div>
-              <h3 style={{ margin: 0 }}>ACTUS Contract Audit Trail (Data Lineage)</h3>
-              <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
-                Every ACTUS attribute is traceable to its CSV source column and original value.
-              </p>
-            </div>
+            <h3 style={{ color: "var(--warning)", margin: 0 }}>Defaulted Values ({exportResult.defaultedRows?.length ?? 0})</h3>
             <button
               className="button secondary"
               type="button"
-              onClick={() => {
-                setIsLineageExpanded((prev) => {
-                  const next = !prev;
-                  if (next && !selectedLineageContractId) {
-                    setSelectedLineageContractId(exportResult.contractLineage?.[0]?.contractIdentifier ?? "");
-                  }
-                  return next;
-                });
-              }}
+              onClick={() => setIsDefaultedValuesExpanded((prev) => !prev)}
             >
-              {isLineageExpanded ? "Collapse" : "Expand"}
+              {isDefaultedValuesExpanded ? "Collapse" : "Expand"}
             </button>
           </div>
-
-          {isLineageExpanded && (exportResult.contractLineage?.length ?? 0) > 1 && (
-            <div className="stack" style={{ gap: "6px" }}>
-              <label htmlFor="lineage-contract">Contract</label>
-              <select
-                id="lineage-contract"
-                value={selectedLineageContractId || exportResult.contractLineage?.[0]?.contractIdentifier || ""}
-                onChange={(e) => setSelectedLineageContractId(e.target.value)}
-              >
-                {exportResult.contractLineage?.map((lineage) => (
-                  <option key={lineage.contractIdentifier} value={lineage.contractIdentifier}>
-                    {lineage.contractIdentifier} (Row {lineage.rowIndex}, {lineage.filename})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {isLineageExpanded && (() => {
-            const activeLineage = exportResult.contractLineage?.find(
-              (item) => item.contractIdentifier === selectedLineageContractId
-            ) ?? exportResult.contractLineage?.[0];
-
-            if (!activeLineage) return null;
-
-            return (
-              <div className="stack" style={{ gap: "10px" }}>
-                <div className="text-sm" style={{ color: "var(--muted)" }}>
-                  Contract: <strong>{activeLineage.contractIdentifier}</strong> | Source: <strong>{activeLineage.filename}</strong> | Row: <strong>{activeLineage.rowIndex}</strong>
-                </div>
+          <p className="text-sm" style={{ margin: 0 }}>
+            Some rows used safe defaults during export.
+          </p>
+          {isDefaultedValuesExpanded && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", maxHeight: "570px", paddingRight: "4px" }}>
+              {exportResult.defaultedRows?.map((entry, index) => (
                 <div
+                  key={`${entry.uploadId}-${entry.rowIndex}-${entry.field}-${index}`}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-                    gap: "12px",
+                    padding: "12px",
+                    background: "rgba(234, 88, 12, 0.08)",
+                    border: "1px solid rgba(234, 88, 12, 0.25)",
+                    borderRadius: "8px",
+                    fontSize: "14px",
                   }}
                 >
-                  {activeLineage.fields.map((field) => (
-                    <div
-                      key={`${activeLineage.contractIdentifier}-${field.actusField}`}
-                      style={{
-                        border: "1px solid var(--border)",
-                        borderRadius: "10px",
-                        padding: "12px",
-                        background: "var(--bg-secondary)",
-                      }}
-                    >
-                      <div style={{ fontWeight: 700 }}>{field.actusField}</div>
-                      <div className="text-sm" style={{ marginTop: "6px" }}>
-                        ↳ CSV Column: <strong>{field.csvColumn || "(unmapped)"}</strong>
-                      </div>
-                      <div className="text-sm" style={{ marginTop: "4px" }}>
-                        ↳ Source Value: <strong>{field.sourceValue || ""}</strong>
-                      </div>
-                    </div>
-                  ))}
+                  <strong>Row {entry.rowIndex}</strong>
+                  <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                    {entry.contractIdentifier}
+                  </div>
+                  <div style={{ marginTop: "4px", color: "var(--muted)" }}>
+                    Source: {entry.filename}
+                  </div>
+                  <div style={{ marginTop: "8px" }}>
+                    <strong>{entry.field}:</strong> defaulted to {entry.defaultedTo}
+                    {entry.sourceValue ? ` (source value: ${entry.sourceValue})` : " (source empty/unrecognized)"}
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {exportResult && exportResult.portfolioCashflowSummary.length > 0 && (
-        <div className="card stack gap-md">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-            <div>
-              <h3 style={{ marginBottom: "6px" }}>Projected Cashflows By Year</h3>
-              <p className="text-sm" style={{ margin: 0 }}>
-                Deterministic PAM projection from exported contracts: interest is aggregated by payment cycle, principal is recognized at maturity.
-              </p>
-            </div>
-            <button
-              className="button secondary"
-              type="button"
-              onClick={() => setIsCashflowExpanded((prev) => !prev)}
-            >
-              {isCashflowExpanded ? "Collapse" : "Expand"}
-            </button>
-          </div>
-          {isCashflowExpanded && (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Year</th>
-                    <th>Currency</th>
-                    <th>Interest</th>
-                    <th>Principal</th>
-                    <th>Total</th>
-                    <th>Contracts</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {exportResult.portfolioCashflowSummary.map((row) => (
-                    <tr key={`${row.year}-${row.currency}`}>
-                      <td>{row.year}</td>
-                      <td>{row.currency}</td>
-                      <td>{formatCurrencyValue(row.currency, row.interest)}</td>
-                      <td>{formatCurrencyValue(row.currency, row.principal)}</td>
-                      <td>{formatCurrencyValue(row.currency, row.total)}</td>
-                      <td>{row.contractCount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              ))}
             </div>
           )}
         </div>
       )}
 
-      {exportMode === "actus-native" && exportResult && (
-        <div className="card stack gap-md" style={{ borderColor: "var(--success)" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-            <h3 style={{ margin: 0 }}>ACTUS Native Verification</h3>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <span className="badge">Verified</span>
-              <button
-                className="button secondary"
-                type="button"
-                onClick={() => setIsNativeVerificationExpanded((prev) => !prev)}
-              >
-                {isNativeVerificationExpanded ? "Collapse" : "Expand"}
-              </button>
+      {exportResult && insightPanelCount > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: isInsightExpanded
+              ? "1fr"
+              : `repeat(${Math.max(insightPanelCount, 1)}, minmax(0, 1fr))`,
+            gap: "12px",
+          }}
+        >
+          {hasLineage && (
+            <div className="card stack gap-md" style={{ borderColor: "var(--accent)", height: "100%" }}>
+              <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>ACTUS Contract Audit Trail (Data Lineage)</h3>
+                  <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
+                    Every ACTUS attribute is traceable to its CSV source column and original value.
+                  </p>
+                </div>
+                {isInsightExpanded && (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={() => {
+                      if (activeInsightPanel === "lineage") {
+                        setActiveInsightPanel(null);
+                        return;
+                      }
+                      setActiveInsightPanel("lineage");
+                      if (!selectedLineageContractId) {
+                        setSelectedLineageContractId(exportResult.contractLineage?.[0]?.contractIdentifier ?? "");
+                      }
+                    }}
+                  >
+                    {activeInsightPanel === "lineage" ? "Collapse" : "Expand"}
+                  </button>
+                )}
+              </div>
+
+              {activeInsightPanel === "lineage" && (exportResult.contractLineage?.length ?? 0) > 1 && (
+                <div className="stack" style={{ gap: "6px" }}>
+                  <label htmlFor="lineage-contract">Contract</label>
+                  <select
+                    id="lineage-contract"
+                    value={selectedLineageContractId || exportResult.contractLineage?.[0]?.contractIdentifier || ""}
+                    onChange={(e) => setSelectedLineageContractId(e.target.value)}
+                  >
+                    {exportResult.contractLineage?.map((lineage) => (
+                      <option key={lineage.contractIdentifier} value={lineage.contractIdentifier}>
+                        {lineage.contractIdentifier} (Row {lineage.rowIndex}, {lineage.filename})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {activeInsightPanel === "lineage" && (() => {
+                const activeLineage = exportResult.contractLineage?.find(
+                  (item) => item.contractIdentifier === selectedLineageContractId
+                ) ?? exportResult.contractLineage?.[0];
+
+                if (!activeLineage) return null;
+
+                return (
+                  <div className="stack" style={{ gap: "10px" }}>
+                    <div className="text-sm" style={{ color: "var(--muted)" }}>
+                      Contract: <strong>{activeLineage.contractIdentifier}</strong> | Source: <strong>{activeLineage.filename}</strong> | Row: <strong>{activeLineage.rowIndex}</strong>
+                    </div>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                        gap: "12px",
+                      }}
+                    >
+                      {activeLineage.fields.map((field) => (
+                        <div
+                          key={`${activeLineage.contractIdentifier}-${field.actusField}`}
+                          style={{
+                            border: "1px solid var(--border)",
+                            borderRadius: "10px",
+                            padding: "12px",
+                            background: "var(--bg-secondary)",
+                          }}
+                        >
+                          <div style={{ fontWeight: 700 }}>{field.actusField}</div>
+                          <div className="text-sm" style={{ marginTop: "6px" }}>
+                            ↳ CSV Column: <strong>{field.csvColumn || "(unmapped)"}</strong>
+                          </div>
+                          <div className="text-sm" style={{ marginTop: "4px" }}>
+                            ↳ Source Value: <strong>{field.sourceValue || ""}</strong>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {!isInsightExpanded && (
+                <div style={{ marginTop: "auto", display: "flex", justifyContent: "center", paddingTop: "6px" }}>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={() => {
+                      setActiveInsightPanel("lineage");
+                      if (!selectedLineageContractId) {
+                        setSelectedLineageContractId(exportResult.contractLineage?.[0]?.contractIdentifier ?? "");
+                      }
+                    }}
+                  >
+                    Expand
+                  </button>
+                </div>
+              )}
+
             </div>
-          </div>
-          {isNativeVerificationExpanded && (
-            <>
-              <ul style={{ listStyle: "none", padding: 0, margin: 0, color: "var(--success)", display: "grid", gap: "8px" }}>
-                <li>✓ Enums converted to ACTUS native format</li>
-                <li>✓ Numeric values serialized as strings</li>
-                <li>✓ Dates serialized as full ISO 8601 timestamps</li>
-                <li>✓ Required PAM fields present</li>
-              </ul>
-              <p className="text-sm" style={{ margin: 0 }}>
-                Verification is based on strict ACTUS-native validation at export time. The generated JSON shown above is already in ACTUS-native format.
-              </p>
-            </>
+          )}
+
+          {hasCashflow && (
+            <div className="card stack gap-md" style={{ height: "100%" }}>
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+                <div>
+                  <h3 style={{ marginBottom: "6px" }}>Projected Cashflows By Year</h3>
+                  <p className="text-sm" style={{ margin: 0 }}>
+                    Deterministic PAM projection from exported contracts: interest is aggregated by payment cycle, principal is recognized at maturity.
+                  </p>
+                </div>
+                {isInsightExpanded && (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={() => setActiveInsightPanel((prev) => (prev === "cashflow" ? null : "cashflow"))}
+                  >
+                    {activeInsightPanel === "cashflow" ? "Collapse" : "Expand"}
+                  </button>
+                )}
+              </div>
+              {activeInsightPanel === "cashflow" && (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Year</th>
+                        <th>Currency</th>
+                        <th>Interest</th>
+                        <th>Principal</th>
+                        <th>Total</th>
+                        <th>Contracts</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {exportResult.portfolioCashflowSummary.map((row) => (
+                        <tr key={`${row.year}-${row.currency}`}>
+                          <td>{row.year}</td>
+                          <td>{row.currency}</td>
+                          <td>{formatCurrencyValue(row.currency, row.interest)}</td>
+                          <td>{formatCurrencyValue(row.currency, row.principal)}</td>
+                          <td>{formatCurrencyValue(row.currency, row.total)}</td>
+                          <td>{row.contractCount}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {!isInsightExpanded && (
+                <div style={{ marginTop: "auto", display: "flex", justifyContent: "center", paddingTop: "6px" }}>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={() => setActiveInsightPanel("cashflow")}
+                  >
+                    Expand
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {hasNativeVerification && (
+            <div className="card stack gap-md" style={{ borderColor: "var(--success)", height: "100%" }}>
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+                <h3 style={{ margin: 0 }}>ACTUS Native Verification</h3>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <span className="badge">Verified</span>
+                  {isInsightExpanded && (
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => setActiveInsightPanel((prev) => (prev === "native" ? null : "native"))}
+                    >
+                      {activeInsightPanel === "native" ? "Collapse" : "Expand"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {activeInsightPanel !== "native" && (
+                <p className="text-sm" style={{ margin: 0 }}>
+                  Verification is based on strict ACTUS-native validation at export time. The generated JSON shown above is already in ACTUS-native format.
+                </p>
+              )}
+              {activeInsightPanel === "native" && (
+                <>
+                  <ul style={{ listStyle: "none", padding: 0, margin: 0, color: "var(--success)", display: "grid", gap: "8px" }}>
+                    <li>✓ Enums converted to ACTUS native format</li>
+                    <li>✓ Numeric values serialized as JSON numbers</li>
+                    <li>✓ Dates serialized as full ISO 8601 timestamps</li>
+                    <li>✓ Required PAM fields present</li>
+                  </ul>
+                  <p className="text-sm" style={{ margin: 0 }}>
+                    Verification is based on strict ACTUS-native validation at export time. The generated JSON shown above is already in ACTUS-native format.
+                  </p>
+                </>
+              )}
+              {!isInsightExpanded && (
+                <div style={{ marginTop: "auto", display: "flex", justifyContent: "center", paddingTop: "6px" }}>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={() => setActiveInsightPanel("native")}
+                  >
+                    Expand
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

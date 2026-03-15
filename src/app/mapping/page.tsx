@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 // Skip static generation for this page since it uses query parameters
@@ -98,13 +98,33 @@ const previewTooltip =
   "Schema visible for education and planning. Validation/export intentionally disabled.";
 
 function MappingPageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const uploadId = searchParams.get("uploadId");
   const portfolioId = searchParams.get("portfolioId");
-  const [contractType, setContractType] = useState(searchParams.get("contractType") ?? "PAM");
+  const queue = searchParams.get("queue");
+  const contractTypeParam = searchParams.get("contractType");
+  const [contractType, setContractType] = useState(contractTypeParam ?? "PAM");
 
   const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
-  const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}${portfolioSuffix}`;
+  const queueSuffix = queue ? `&queue=${encodeURIComponent(queue)}` : "";
+  const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`;
+
+  // In portfolio mode, once a contract type has been chosen for the first file,
+  // subsequent files skip this selection step entirely — the portfolio-level type is locked.
+  useEffect(() => {
+    if (portfolioId && contractTypeParam && uploadId) {
+      router.replace(
+        `/mapping/configure?uploadId=${uploadId}&contractType=${contractTypeParam}${portfolioSuffix}${queueSuffix}`
+      );
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Suppress flash while the redirect is in flight
+  if (portfolioId && contractTypeParam) {
+    return <div className="card" style={{ padding: "24px" }}>Loading next file mapping…</div>;
+  }
 
   return (
     <div className="stack gap-md">

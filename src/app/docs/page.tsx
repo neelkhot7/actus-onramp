@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SearchHit } from "@/app/api/docs/search/route";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,11 @@ const docPages: DocPage[] = [
     id: "index",
     title: "📚 Documentation Home",
     description: "Start here - Navigation and overview of all documentation"
+  },
+  {
+    id: "why-mapping-matters",
+    title: "🧭 Why Mapping Matters",
+    description: "Failure example showing why mapping and validation are non-negotiable"
   },
   {
     id: "00-GETTING_STARTED",
@@ -42,20 +48,15 @@ const docPages: DocPage[] = [
     description: "Format specifications and ACTUS codes reference"
   },
   {
-    id: "why-mapping-matters",
-    title: "🧭 Why Mapping Matters",
-    description: "Failure example showing why mapping and validation are non-negotiable"
+    id: "06-ACTUS_NATIVE_EXPORT",
+    title: "🚢 ACTUS Native Export",
+    description: "Production-ready export mode compatible with ACTUS Service"
   },
   {
     id: "05-FAQ_TROUBLESHOOTING",
     title: "❓ FAQ & Troubleshooting",
     description: "Common questions and solutions"
   },
-  {
-    id: "06-ACTUS_NATIVE_EXPORT",
-    title: "🚢 ACTUS Native Export",
-    description: "Production-ready export mode compatible with ACTUS Service"
-  }
 ];
 
 export default function DocsPage() {
@@ -65,6 +66,14 @@ export default function DocsPage() {
   const [error, setError] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
+
+  // Search state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setIsHydrated(true);
@@ -157,6 +166,62 @@ export default function DocsPage() {
     }
   };
 
+  // Close search dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchQuery(value);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+
+    if (!value.trim() || value.trim().length < 2) {
+      setSearchResults([]);
+      setSearchOpen(false);
+      setSearchLoading(false);
+      return;
+    }
+
+    setSearchLoading(true);
+    setSearchOpen(true);
+    searchDebounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/docs/search?q=${encodeURIComponent(value.trim())}`);
+        const data = (await res.json()) as { results: SearchHit[] };
+        setSearchResults(data.results ?? []);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setSearchLoading(false);
+      }
+    }, 280);
+  }, []);
+
+  const handleSearchResultClick = (hit: SearchHit) => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchResults([]);
+    if (hit.headingAnchor) {
+      setPendingAnchor(hit.headingAnchor);
+    }
+    loadDoc(hit.docId);
+  };
+
+  const highlightMatch = (text: string, query: string): string => {
+    if (!query || !text) return text;
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return text.replace(
+      new RegExp(`(${escaped})`, "gi"),
+      '<mark style="background:rgba(99,102,241,0.2);color:inherit;border-radius:2px;padding:0 2px;">$1</mark>'
+    );
+  };
+
   const loadDoc = async (docId: string) => {
     setLoading(true);
     setError(null);
@@ -219,6 +284,101 @@ export default function DocsPage() {
             >
               📚 OnRamp Docs
             </h2>
+
+            {/* Search bar */}
+            <div ref={searchRef} style={{ position: "relative" }}>
+              <div style={{ position: "relative" }}>
+                <span style={{
+                  position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)",
+                  color: "var(--muted)", fontSize: "14px", pointerEvents: "none"
+                }}>🔍</span>
+                <input
+                  type="search"
+                  placeholder="Search docs…"
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  onFocus={() => { if (searchResults.length > 0) setSearchOpen(true); }}
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px 8px 32px",
+                    fontSize: "13px",
+                    border: "1px solid var(--border)",
+                    borderRadius: "8px",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
+
+              {searchOpen && (
+                <div style={{
+                  position: "absolute",
+                  top: "calc(100% + 4px)",
+                  left: 0,
+                  right: 0,
+                  background: "var(--bg)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "10px",
+                  boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+                  zIndex: 100,
+                  maxHeight: "420px",
+                  overflowY: "auto",
+                }}>
+                  {searchLoading && (
+                    <div style={{ padding: "14px 16px", fontSize: "13px", color: "var(--muted)" }}>
+                      Searching…
+                    </div>
+                  )}
+                  {!searchLoading && searchResults.length === 0 && (
+                    <div style={{ padding: "14px 16px", fontSize: "13px", color: "var(--muted)" }}>
+                      No results for &ldquo;{searchQuery}&rdquo;
+                    </div>
+                  )}
+                  {!searchLoading && searchResults.length > 0 && (
+                    <>
+                      <div style={{ padding: "8px 12px 4px", fontSize: "11px", color: "var(--muted)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                        {searchResults.length} result{searchResults.length !== 1 ? "s" : ""}
+                      </div>
+                      {searchResults.map((hit, i) => (
+                        <button
+                          key={`${hit.docId}-${hit.headingAnchor}-${i}`}
+                          onClick={() => handleSearchResultClick(hit)}
+                          style={{
+                            display: "block",
+                            width: "100%",
+                            padding: "10px 14px",
+                            textAlign: "left",
+                            background: "transparent",
+                            border: "none",
+                            borderTop: i > 0 ? "1px solid var(--border)" : "1px solid var(--border)",
+                            cursor: "pointer",
+                            transition: "background 0.15s",
+                          }}
+                          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-hover)"; }}
+                          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
+                        >
+                          <div style={{ fontSize: "11px", color: "var(--accent)", fontWeight: 600, marginBottom: "2px" }}>
+                            {hit.docTitle}
+                          </div>
+                          {hit.heading && (
+                            <div
+                              style={{ fontSize: "13px", fontWeight: 600, color: "var(--text)", marginBottom: "4px" }}
+                              dangerouslySetInnerHTML={{ __html: highlightMatch(hit.heading, searchQuery) }}
+                            />
+                          )}
+                          <div
+                            style={{ fontSize: "12px", color: "var(--muted)", lineHeight: "1.5", whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                            dangerouslySetInnerHTML={{ __html: highlightMatch(hit.snippet, searchQuery) }}
+                          />
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
 
             {docPages.map((doc) => (
               <button

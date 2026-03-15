@@ -7,6 +7,7 @@ import {
 import {
   PamOptionalAttributeKey,
   PAM_OPTIONAL_BUSINESS_DAY_CONVENTIONS,
+  PAM_OPTIONAL_CONTRACT_PERFORMANCES,
   PAM_OPTIONAL_DATE_ATTRIBUTES,
   PAM_OPTIONAL_NUMERIC_ATTRIBUTES,
 } from "./actus/optionalAttributes";
@@ -25,6 +26,12 @@ function isValidDate(value: string): boolean {
   if (!value) return false;
   const trimmed = value.trim();
   return isoDateRegex.test(trimmed) || isoTimestampRegex.test(trimmed);
+}
+
+function parseDateToMillis(value: string): number | null {
+  if (!isValidDate(value)) return null;
+  const parsed = Date.parse(value.trim());
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
 function isValidTimestamp(value: string): boolean {
@@ -93,6 +100,17 @@ export function validatePam(attributes: Partial<Record<PamAttributeKey, string>>
     }
   }
 
+  if (attributes.initialExchangeDate && attributes.maturityDate) {
+    const initialMs = parseDateToMillis(attributes.initialExchangeDate);
+    const maturityMs = parseDateToMillis(attributes.maturityDate);
+    if (initialMs !== null && maturityMs !== null && initialMs > maturityMs) {
+      errors.push({
+        field: "maturityDate",
+        message: "maturityDate must be on or after initialExchangeDate.",
+      });
+    }
+  }
+
   if (attributes.nominalInterestRate) {
     const cleaned = cleanNumeric(attributes.nominalInterestRate);
     if (!isNumber(cleaned)) {
@@ -153,6 +171,16 @@ export function validatePamOptionalAttributes(
         field,
         message:
           "businessDayConvention should be one of: NOS, SCF, SCMF, CSF, CSMF, SCP, SCMP, CSP, CSMP.",
+      });
+    }
+
+    if (
+      field === "contractPerformance" &&
+      !PAM_OPTIONAL_CONTRACT_PERFORMANCES.has(value.toUpperCase())
+    ) {
+      warnings.push({
+        field,
+        message: "contractPerformance should be one of: PERFORMING, DELINQUENT, DEFAULT, MATURED.",
       });
     }
   });

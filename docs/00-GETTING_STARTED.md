@@ -2,6 +2,17 @@
 
 Welcome to ACTUS OnRamp! This guide will help you quickly understand and use the system.
 
+---
+
+## ACTUS OnRamp
+
+> **Developed by [Neel Khot](https://github.com/neelkhot7) and [Rahel Pereira](https://github.com/rahelpereira)**
+> for the **ACTUS Algorithmic Financial Contracts Use Case Competition**
+>
+> *Shaping the Future of Finance with Machine-executable, Single-source-of-truth Algorithmic Financial Contracts.*
+
+---
+
 ## What is ACTUS OnRamp?
 
 ACTUS OnRamp is a web-based tool for transforming financial contract data from CSV/XLSX/JSON sources into ACTUS-compliant portfolio JSON. ACTUS (Algorithmic Contract Types Unified Standard) is an international standard for representing standardized financial contracts.

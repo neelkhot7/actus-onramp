@@ -1,7 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { PamAttributeKey, mapRowToPamAttributes, normalizePamAttributes, pamRequiredAttributes } from "@/lib/actus/pam";
-import { mapOptionalPamAttributes, normalizeOptionalPamAttributes } from "@/lib/actus/optionalAttributes";
+import {
+  PamAttributeKey,
+  mapRowToPamAttributes,
+  normalizeInterestCycle,
+  normalizePamAttributes,
+  pamRequiredAttributes,
+} from "@/lib/actus/pam";
+import {
+  DEFAULT_CALENDAR,
+  PAM_OPTIONAL_NUMERIC_ATTRIBUTES,
+  mapOptionalPamAttributes,
+  normalizeOptionalPamAttributes,
+  PamOptionalAttributeKey,
+} from "@/lib/actus/optionalAttributes";
+import { ActusNativePamContract } from "@/lib/actus/pam-native";
 import { ValidationIssue, validatePam, validatePamForActusNative, validatePamOptionalAttributes } from "@/lib/validation";
 import { exportPamContract, ExportMode } from "@/lib/actus/export";
 import { buildPortfolioCashflowSummary } from "@/lib/portfolioCashflows";
@@ -18,10 +34,12 @@ import {
 import { buildPortfolioIdentifier } from "@/lib/portfolio";
 
 export const runtime = "nodejs";
+const EXPORT_DOWNLOAD_DIR = join(tmpdir(), "actus-onramp-exports");
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { uploadId, mappingId, portfolioId, contractType, mode = "simple" } = body ?? {};
+  const { uploadId, mappingId, portfolioId, uploadIds, contractType, mode = "simple", simulate = false, lightweight = false } = body ?? {};
+  const useLightweightResponse = Boolean(lightweight) && Boolean(portfolioId);
 
   if (!portfolioId && (!uploadId || !mappingId)) {
     return NextResponse.json(
@@ -49,6 +67,7 @@ export async function POST(req: NextRequest) {
   const contractLineage: ContractLineageRecord[] = [];
   const cashflowContracts: CashflowSummaryInput[] = [];
   const validationErrors: PortfolioValidationError[] = [];
+  const defaultedRows: DefaultedValueRecord[] = [];
 
   let portfolioIdentifier = "";
   let resolvedPortfolioId: string | null = null;
@@ -67,10 +86,19 @@ export async function POST(req: NextRequest) {
 
     portfolioIdentifier = buildPortfolioIdentifier(portfolio.name, portfolio.id);
     resolvedPortfolioId = portfolio.id;
-    sourceUploads = uploads.length;
+
+    // If the caller scoped this export to a specific set of upload IDs (i.e. the
+    // current session's queue), respect that instead of pulling every historical
+    // upload associated with the portfolio.
+    const scopedUploads =
+      Array.isArray(uploadIds) && uploadIds.length > 0
+        ? uploads.filter((u) => (uploadIds as string[]).includes(u.id))
+        : uploads;
+
+    sourceUploads = scopedUploads.length;
 
     const uploadResults = await Promise.all(
-      uploads.map(async (upload) => {
+      scopedUploads.map(async (upload) => {
         const mapping = await getLatestMappingForUpload(upload.id);
 
         if (!mapping) {
@@ -93,10 +121,13 @@ export async function POST(req: NextRequest) {
             contractLineage: [],
             cashflowContracts: [],
             validationErrors: [skippedUploadError],
+            defaultedRows: [],
           };
         }
 
-        return exportMappedUpload(upload, mapping, exportMode, exportTimestamp);
+        return exportMappedUpload(upload, mapping, exportMode, exportTimestamp, {
+          includeContractLineage: !useLightweightResponse,
+        });
       })
     );
 
@@ -105,6 +136,7 @@ export async function POST(req: NextRequest) {
       contractLineage.push(...result.contractLineage);
       cashflowContracts.push(...result.cashflowContracts);
       validationErrors.push(...result.validationErrors);
+      defaultedRows.push(...result.defaultedRows);
     });
   } else {
     const upload = await getUpload(uploadId);
@@ -122,14 +154,56 @@ export async function POST(req: NextRequest) {
     resolvedPortfolioId = portfolio?.id ?? null;
     sourceUploads = 1;
 
-    const result = await exportMappedUpload(upload, mapping, exportMode, exportTimestamp);
+    const result = await exportMappedUpload(upload, mapping, exportMode, exportTimestamp, {
+      includeContractLineage: !useLightweightResponse,
+    });
     contracts.push(...result.contracts);
     contractLineage.push(...result.contractLineage);
     cashflowContracts.push(...result.cashflowContracts);
     validationErrors.push(...result.validationErrors);
+    defaultedRows.push(...result.defaultedRows);
   }
 
   const portfolioCashflowSummary = buildPortfolioCashflowSummary(cashflowContracts);
+  const shouldSimulate = Boolean(simulate) && exportMode === "actus-native" && !useLightweightResponse;
+  const simulation = shouldSimulate
+    ? await runActusNativeSimulation(contracts)
+    : null;
+
+  if (useLightweightResponse) {
+    const downloadToken = crypto.randomUUID();
+    await persistExportDownloadPayload(
+      downloadToken,
+      buildPortfolioDownloadPayload({
+        portfolioIdentifier,
+        generatedBy: "actus-onramp",
+        generatedAt,
+        exportMode,
+        contracts,
+      })
+    );
+
+    return NextResponse.json({
+      portfolioId: resolvedPortfolioId,
+      portfolioIdentifier,
+      generatedBy: "actus-onramp",
+      generatedAt,
+      sourceUploads,
+      contractsGenerated: contracts.length,
+      validationErrors,
+      contracts: [],
+      contractLineage: [],
+      portfolioCashflowSummary,
+      defaultedRows: [],
+      defaultedRowsCount: defaultedRows.length,
+      simulation: null,
+      exportMode,
+      lightweight: true,
+      downloadUrl: `/api/export/download/${downloadToken}`,
+      message:
+        "Portfolio exported in lightweight mode. Download full JSON via download endpoint.",
+    });
+  }
 
   return NextResponse.json({
     portfolioId: resolvedPortfolioId,
@@ -142,6 +216,8 @@ export async function POST(req: NextRequest) {
     contracts,
     contractLineage,
     portfolioCashflowSummary,
+    defaultedRows,
+    simulation,
     exportMode,
     message:
       exportMode === "actus-native"
@@ -184,6 +260,43 @@ type ContractLineageRecord = {
   fields: LineageField[];
 };
 
+type DefaultedValueRecord = {
+  rowIndex: number;
+  contractIdentifier: string;
+  uploadId: string;
+  filename: string;
+  field: string;
+  defaultedTo: string;
+  sourceValue: string;
+};
+
+type ActusSimulationEvent = {
+  type: string;
+  time: string;
+  payoff: number;
+  currency: string;
+  nominalValue: number;
+  nominalRate: number;
+  nominalAccrued: number;
+};
+
+type ActusSimulationStream = {
+  contractID: string;
+  status: string;
+  message: string;
+  events: ActusSimulationEvent[];
+};
+
+type ActusSimulationResult = {
+  requested: boolean;
+  endpoint: string;
+  ok: boolean;
+  succeeded: number;
+  failed: number;
+  results: ActusSimulationStream[];
+  error?: string;
+};
+
 function buildPortfolioContractIdentifier(
   contractType: string,
   contractRole: string,
@@ -198,17 +311,23 @@ async function exportMappedUpload(
   upload: UploadRecord,
   mapping: MappingRecord,
   exportMode: ExportMode,
-  exportTimestamp: number
+  exportTimestamp: number,
+  options?: {
+    includeContractLineage?: boolean;
+  }
 ): Promise<{
   contracts: Record<string, unknown>[];
   contractLineage: ContractLineageRecord[];
   cashflowContracts: CashflowSummaryInput[];
   validationErrors: PortfolioValidationError[];
+  defaultedRows: DefaultedValueRecord[];
 }> {
+  const includeContractLineage = options?.includeContractLineage ?? true;
   const contracts: Record<string, unknown>[] = [];
   const contractLineage: ContractLineageRecord[] = [];
   const cashflowContracts: CashflowSummaryInput[] = [];
   const validationErrors: PortfolioValidationError[] = [];
+  const defaultedRows: DefaultedValueRecord[] = [];
   const contractsToPersist: Array<{
     id: string;
     uploadId: string;
@@ -219,6 +338,7 @@ async function exportMappedUpload(
     notionalPrincipal?: number | null;
   }> = [];
   const rows = upload.sampleRows ?? [];
+  const cycleColumnName = mapping.attributeMappings?.cycleOfInterestPayment;
 
   for (const [index, row] of rows.entries()) {
     const mapped = mapRowToPamAttributes(row, mapping.attributeMappings);
@@ -242,6 +362,22 @@ async function exportMappedUpload(
       : validatePam(normalized);
     const optionalWarnings = validatePamOptionalAttributes(normalizedOptional);
 
+    const normalizedCurrency = (normalized.currency ?? "").trim().toUpperCase();
+    const normalizedSettlementCurrency = (normalizedOptional.settlementCurrency ?? "").trim().toUpperCase();
+    if (normalizedCurrency && normalizedSettlementCurrency && normalizedCurrency !== normalizedSettlementCurrency) {
+      optionalWarnings.push({
+        field: "settlementCurrency",
+        message:
+          `currency (${normalizedCurrency}) and settlementCurrency (${normalizedSettlementCurrency}) differ. ` +
+          "This is valid, but typically requires FX contract handling.",
+      });
+    }
+
+    const cycleSourceValue = cycleColumnName ? String(row[cycleColumnName] ?? "") : "";
+    const cycleWasDefaulted = !normalizeInterestCycle(cycleSourceValue);
+    const calendarSourceValue = (mappedOptional.calendar ?? "").toString().trim();
+    const calendarWasDefaulted = !calendarSourceValue;
+
     if (issues.length > 0) {
       validationErrors.push({
         rowIndex: index + 1,
@@ -260,10 +396,17 @@ async function exportMappedUpload(
         exportMode,
         contractIdentifier
       );
-      const payloadWithOptional = {
-        ...payload,
-        ...normalizedOptional,
-      };
+      const optionalForExport =
+        exportMode === "actus-native"
+          ? coerceOptionalNumericAttributes(normalizedOptional)
+          : normalizedOptional;
+      const payloadWithOptional =
+        exportMode === "actus-native"
+          ? buildActusCeSafePayload(payload as ActusNativePamContract, optionalForExport)
+          : {
+              ...payload,
+              ...optionalForExport,
+            };
 
       // Extract denormalized columns from the built payload for efficient aggregation
       const pwoCurrency = String(
@@ -283,16 +426,18 @@ async function exportMappedUpload(
       });
 
       contracts.push(payloadWithOptional);
-      contractLineage.push(
-        buildContractLineageRecord({
-          contractIdentifier,
-          rowIndex: index + 1,
-          uploadId: upload.id,
-          filename: upload.filename,
-          row,
-          attributeMappings: mapping.attributeMappings,
-        })
-      );
+      if (includeContractLineage) {
+        contractLineage.push(
+          buildContractLineageRecord({
+            contractIdentifier,
+            rowIndex: index + 1,
+            uploadId: upload.id,
+            filename: upload.filename,
+            row,
+            attributeMappings: mapping.attributeMappings,
+          })
+        );
+      }
       cashflowContracts.push({
         contractIdentifier,
         contractType: normalized.contractType ?? "PAM",
@@ -303,6 +448,30 @@ async function exportMappedUpload(
         nominalInterestRate: normalized.nominalInterestRate ?? "",
         cycleOfInterestPayment: normalized.cycleOfInterestPayment ?? "P1Y",
       });
+
+      if (cycleWasDefaulted) {
+        defaultedRows.push({
+          rowIndex: index + 1,
+          contractIdentifier,
+          uploadId: upload.id,
+          filename: upload.filename,
+          field: "cycleOfInterestPayment",
+          defaultedTo: "P1Y",
+          sourceValue: cycleSourceValue,
+        });
+      }
+
+      if (calendarWasDefaulted) {
+        defaultedRows.push({
+          rowIndex: index + 1,
+          contractIdentifier,
+          uploadId: upload.id,
+          filename: upload.filename,
+          field: "calendar",
+          defaultedTo: DEFAULT_CALENDAR,
+          sourceValue: calendarSourceValue,
+        });
+      }
     } catch (err) {
       validationErrors.push({
         rowIndex: index + 1,
@@ -325,6 +494,7 @@ async function exportMappedUpload(
     contractLineage,
     cashflowContracts,
     validationErrors,
+    defaultedRows,
   };
 }
 
@@ -369,5 +539,233 @@ function buildContractLineageRecord(params: {
     uploadId: params.uploadId,
     filename: params.filename,
     fields,
+  };
+}
+
+function coerceOptionalNumericAttributes(
+  attributes: Partial<Record<PamOptionalAttributeKey, string>>
+): Partial<Record<PamOptionalAttributeKey, string | number>> {
+  const result: Partial<Record<PamOptionalAttributeKey, string | number>> = {
+    ...attributes,
+  };
+
+  for (const key of PAM_OPTIONAL_NUMERIC_ATTRIBUTES) {
+    const raw = attributes[key];
+    if (!raw) {
+      continue;
+    }
+
+    const numeric = parseActusNumber(raw);
+    if (numeric !== null) {
+      result[key] = numeric;
+    }
+  }
+
+  return result;
+}
+
+function parseActusNumber(value: string): number | null {
+  const cleaned = value.replace(/,/g, "").replace(/%/g, "").trim();
+  const parsed = Number.parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function buildActusCeSafePayload(
+  payload: ActusNativePamContract,
+  optional: Partial<Record<PamOptionalAttributeKey, string | number>>
+): Record<string, unknown> {
+  const ACTUS_NATIVE_OPTIONAL_PAM_KEYS: PamOptionalAttributeKey[] = [
+    "statusDate",
+    "lifeCap",
+    "lifeFloor",
+    "periodCap",
+    "periodFloor",
+    "rateSpread",
+    "rateMultiplier",
+    "accruedInterest",
+    "marketObjectCode",
+    "calendar",
+    "businessDayConvention",
+    "contractPerformance",
+    "counterpartyIdentifier",
+    "creatorIdentifier",
+    "seniority",
+    "cycleAnchorDateOfFee",
+    "cycleOfFee",
+    "feeBasis",
+    "feeRate",
+    "feeAccrued",
+    "capitalizationEndDate",
+    "cyclePointOfInterestPayment",
+    "contractDealDate",
+    "premiumDiscountAtIED",
+    "purchaseDate",
+    "priceAtPurchaseDate",
+    "terminationDate",
+    "priceAtTerminationDate",
+    "creditLineAmount",
+    "optionExerciseEndDate",
+    "cycleAnchorDateOfOptionality",
+    "cycleOfOptionality",
+    "penaltyType",
+    "penaltyRate",
+    "prepaymentEffect",
+    "cycleAnchorDateOfRateReset",
+    "cycleOfRateReset",
+    "marketObjectCodeOfRateReset",
+    "cyclePointOfRateReset",
+    "fixingPeriod",
+    "nextResetRate",
+    "settlementCurrency",
+  ];
+
+  const cePayload: Record<string, unknown> = {
+    contractID: payload.contractID,
+    contractType: payload.contractType,
+    contractRole: payload.contractRole,
+    currency: payload.currency,
+    initialExchangeDate: payload.initialExchangeDate,
+    maturityDate: payload.maturityDate,
+    notionalPrincipal: payload.notionalPrincipal,
+    nominalInterestRate: payload.nominalInterestRate,
+    dayCountConvention: payload.dayCountConvention,
+    cycleOfInterestPayment: payload.cycleOfInterestPayment,
+    cycleAnchorDateOfInterestPayment: payload.cycleAnchorDateOfInterestPayment,
+  };
+
+  for (const key of ACTUS_NATIVE_OPTIONAL_PAM_KEYS) {
+    const value = optional[key];
+    if (value === undefined || value === null) {
+      continue;
+    }
+
+    if (typeof value === "string" && value.trim() === "") {
+      continue;
+    }
+
+    cePayload[key] = value;
+  }
+
+  // ACTUS RF20 batch simulation expects statusDate to be present for reliable attribute conversion.
+  const statusDate = optional.statusDate;
+  if (typeof statusDate === "string" && statusDate.trim()) {
+    cePayload.statusDate = statusDate;
+  } else if (typeof payload.initialExchangeDate === "string" && payload.initialExchangeDate.trim()) {
+    cePayload.statusDate = payload.initialExchangeDate;
+  }
+
+  return cePayload;
+}
+
+async function runActusNativeSimulation(
+  contracts: Record<string, unknown>[]
+): Promise<ActusSimulationResult> {
+  const baseUrl =
+    process.env.ACTUS_RF20_BASE_URL ??
+    "https://actus-onramp-server-rf20-production.up.railway.app";
+  const endpoint = `${baseUrl.replace(/\/$/, "")}/eventsBatch`;
+
+  if (contracts.length === 0) {
+    return {
+      requested: true,
+      endpoint,
+      ok: true,
+      succeeded: 0,
+      failed: 0,
+      results: [],
+    };
+  }
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contracts,
+        riskFactors: [],
+      }),
+    });
+
+    if (!response.ok) {
+      const body = await response.text();
+      return {
+        requested: true,
+        endpoint,
+        ok: false,
+        succeeded: 0,
+        failed: contracts.length,
+        results: [],
+        error: `ACTUS simulation failed (${response.status}): ${body.slice(0, 240)}`,
+      };
+    }
+
+    const parsed = (await response.json()) as unknown;
+    const results = Array.isArray(parsed)
+      ? parsed.filter(isActusSimulationStream)
+      : [];
+
+    const succeeded = results.filter((entry) => entry.status === "Success").length;
+    const failed = Math.max(results.length - succeeded, 0);
+
+    return {
+      requested: true,
+      endpoint,
+      ok: failed === 0,
+      succeeded,
+      failed,
+      results,
+      ...(results.length === 0
+        ? { error: "ACTUS simulation response did not include result streams." }
+        : {}),
+    };
+  } catch (error) {
+    return {
+      requested: true,
+      endpoint,
+      ok: false,
+      succeeded: 0,
+      failed: contracts.length,
+      results: [],
+      error: error instanceof Error ? error.message : "Unknown simulation error",
+    };
+  }
+}
+
+function isActusSimulationStream(value: unknown): value is ActusSimulationStream {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.contractID === "string" &&
+    typeof candidate.status === "string" &&
+    typeof candidate.message === "string" &&
+    Array.isArray(candidate.events)
+  );
+}
+
+async function persistExportDownloadPayload(
+  token: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  await mkdir(EXPORT_DOWNLOAD_DIR, { recursive: true });
+  const filePath = join(EXPORT_DOWNLOAD_DIR, `${token}.json`);
+  await writeFile(filePath, JSON.stringify(payload), "utf8");
+}
+
+function buildPortfolioDownloadPayload(params: {
+  portfolioIdentifier: string;
+  generatedBy: string;
+  generatedAt: string;
+  exportMode: ExportMode;
+  contracts: Record<string, unknown>[];
+}): Record<string, unknown> {
+  return {
+    portfolioIdentifier: params.portfolioIdentifier,
+    generatedBy: params.generatedBy,
+    generatedAt: params.generatedAt,
+    exportMode: params.exportMode,
+    contracts: params.contracts,
   };
 }

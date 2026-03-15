@@ -1,11 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 import { pamRequiredAttributes } from "@/lib/actus/pam";
 import { PamOptionalMappings } from "@/lib/actus/optionalAttributes";
+import WorkflowProgress from "@/components/WorkflowProgress";
 
 // Skip static generation for this page since it uses query parameters
 export const dynamic = "force-dynamic";
@@ -14,6 +15,18 @@ type ValidationResponse = {
   ok: boolean;
   errors: { field: string; message: string }[];
   warnings?: { field: string; message: string }[];
+  qualityReport?: {
+    contractsProcessed: number;
+    validContracts: number;
+    invalidContracts: number;
+    issueCounts: {
+      maturityBeforeInitialDate: number;
+      missingCalendar: number;
+      invalidCycle: number;
+      defaultedCycle: number;
+      currencySettlementMismatch: number;
+    };
+  };
   mappedAttributes?: Record<string, string>;
 };
 
@@ -33,13 +46,21 @@ function ValidatePageContent() {
   const uploadId = searchParams.get("uploadId");
   const mappingId = searchParams.get("mappingId");
   const portfolioId = searchParams.get("portfolioId");
+  const queue = searchParams.get("queue");
   const contractType = searchParams.get("contractType") ?? "PAM";
+  const uploadQueue = useMemo(
+    () => (queue ? queue.split(",").map((entry) => entry.trim()).filter(Boolean) : []),
+    [queue]
+  );
 
   const [upload, setUpload] = useState<UploadPayload | null>(null);
   const [mapping, setMapping] = useState<MappingPayload | null>(null);
   const [result, setResult] = useState<ValidationResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [validationProgress, setValidationProgress] = useState(0);
+  const [validationStatus, setValidationStatus] = useState("Preparing validation...");
   const [error, setError] = useState<string | null>(null);
+  const [isWarningsExpanded, setIsWarningsExpanded] = useState(false);
 
   const isPreviewOnly = contractType !== "PAM";
   const previewTooltip =
@@ -68,6 +89,8 @@ function ValidatePageContent() {
       return;
     }
     setLoading(true);
+    setValidationProgress(20);
+    setValidationStatus("Sending validation request...");
     setError(null);
     const res = await fetch("/api/validation", {
       method: "POST",
@@ -81,14 +104,30 @@ function ValidatePageContent() {
       return;
     }
 
+    setValidationProgress(80);
+    setValidationStatus("Validating required fields...");
     const data = (await res.json()) as ValidationResponse;
+    setValidationProgress(100);
+    setValidationStatus("Validation complete.");
     setResult(data);
     setLoading(false);
   };
 
   const errors = result?.errors ?? [];
   const warnings = result?.warnings ?? [];
+  const qualityReport = result?.qualityReport;
   const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
+  const queueSuffix = queue ? `&queue=${encodeURIComponent(queue)}` : "";
+  const currentQueueIndex = uploadId ? uploadQueue.indexOf(uploadId) : -1;
+  const nextUploadId = currentQueueIndex >= 0 ? uploadQueue[currentQueueIndex + 1] : null;
+  const nextMappingHref = nextUploadId
+    ? `/mapping?uploadId=${nextUploadId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`
+    : null;
+  const exportHref = portfolioId
+    ? `/export?portfolioId=${portfolioId}&contractType=${contractType}`
+    : uploadId && mappingId
+      ? `/export?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`
+      : null;
 
   return (
     <div className="stack gap-md">
@@ -98,22 +137,43 @@ function ValidatePageContent() {
             <h2>Step 4: Validate Mapping</h2>
             <p className="text-sm">Validate that all required PAM attributes are present and properly mapped.</p>
           </div>
-          {result?.ok && mappingId && uploadId && (
-            <Link className="button" href={`/export?uploadId=${uploadId}&mappingId=${mappingId}&contractType=${contractType}${portfolioSuffix}`}>
-              Next: Export →
+        </div>
+        {result ? (
+          nextMappingHref ? (
+            <Link className="button" href={nextMappingHref} style={{ width: "100%", textAlign: "center" }}>
+              {result.ok
+                ? "Continue to Next File Mapping →"
+                : "Continue with Validated Rows to Next File Mapping →"}
             </Link>
-          )}
-        </div>
-        <div title={isPreviewOnly ? previewTooltip : undefined}>
-          <button
-            className="button"
-            onClick={runValidation}
-            disabled={loading || isPreviewOnly}
-            style={{ width: "100%" }}
-          >
-            {isPreviewOnly ? "Validation Disabled (Preview Only)" : loading ? "Running Validation..." : "Validate Data"}
-          </button>
-        </div>
+          ) : (
+            exportHref && (
+              <Link className="button" href={exportHref} style={{ width: "100%", textAlign: "center" }}>
+                {result.ok
+                  ? "Continue to Export →"
+                  : "Continue with Validated Rows to Export →"}
+              </Link>
+            )
+          )
+        ) : (
+          <div title={isPreviewOnly ? previewTooltip : undefined}>
+            <button
+              className="button"
+              onClick={runValidation}
+              disabled={loading || isPreviewOnly}
+              style={{ width: "100%" }}
+            >
+              {isPreviewOnly ? "Validation Disabled (Preview Only)" : loading ? "Running Validation..." : "Validate Data"}
+            </button>
+          </div>
+        )}
+        {loading && (
+          <WorkflowProgress
+            activeStage="validation"
+            busy
+            percent={validationProgress}
+            message={validationStatus}
+          />
+        )}
         {error && <p className="text-error" style={{ fontWeight: "600" }}>⚠️ {error}</p>}
       </div>
 
@@ -135,7 +195,11 @@ function ValidatePageContent() {
               <div style={{ fontSize: "24px" }}>✓</div>
               <div>
                 <h3 style={{ color: "var(--success)", margin: 0 }}>All validations passed</h3>
-                <p className="text-sm" style={{ margin: "4px 0 0 0" }}>Your data is ready for export.</p>
+                <p className="text-sm" style={{ margin: "4px 0 0 0" }}>
+                  {nextUploadId
+                    ? "This file passed. Continue with the next file mapping."
+                    : "All mapped files are ready for export."}
+                </p>
               </div>
             </div>
           ) : (
@@ -163,28 +227,109 @@ function ValidatePageContent() {
         </div>
       )}
 
-      {warnings.length > 0 && (
-        <div className="card stack gap-md" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
-          <h3 style={{ color: "var(--warning)", margin: 0 }}>Optional Attribute Warnings</h3>
-          <p className="text-sm" style={{ margin: 0 }}>
-            These warnings do not block export. Only explicitly mapped values are exported.
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {warnings.map((warning, index) => (
-              <div
-                key={`${warning.field}-${index}`}
-                style={{
-                  padding: "10px 12px",
-                  background: "rgba(234, 88, 12, 0.08)",
-                  border: "1px solid rgba(234, 88, 12, 0.25)",
-                  borderRadius: "8px",
-                  fontSize: "14px",
-                }}
-              >
-                <strong>{warning.field}:</strong> {warning.message}
-              </div>
-            ))}
+      {qualityReport && (
+        <div className="card stack gap-md" style={{ borderColor: "var(--accent)" }}>
+          <div className="section-title" style={{ marginBottom: 0 }}>
+            <div>
+              <h3 style={{ margin: 0 }}>Portfolio Summary</h3>
+              <p className="text-sm" style={{ margin: "6px 0 0 0" }}>
+                Data quality report generated from all uploaded rows.
+              </p>
+            </div>
           </div>
+
+          <div className="field-grid" style={{ gap: "12px" }}>
+            <div className="card" style={{ padding: "16px", background: "#f8fafc", boxShadow: "none" }}>
+              <div className="text-sm">Contracts Processed</div>
+              <strong>{qualityReport.contractsProcessed}</strong>
+            </div>
+            <div className="card" style={{ padding: "16px", background: "#f8fafc", boxShadow: "none" }}>
+              <div className="text-sm">Valid</div>
+              <strong style={{ color: "var(--success)" }}>{qualityReport.validContracts}</strong>
+            </div>
+            <div className="card" style={{ padding: "16px", background: "#f8fafc", boxShadow: "none" }}>
+              <div className="text-sm">Invalid</div>
+              <strong style={{ color: "var(--error)" }}>{qualityReport.invalidContracts}</strong>
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Issue</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>maturityDate before initialExchangeDate</td>
+                  <td>{qualityReport.issueCounts.maturityBeforeInitialDate}</td>
+                </tr>
+                <tr>
+                  <td>Missing calendar (defaulted to TARGET)</td>
+                  <td>{qualityReport.issueCounts.missingCalendar}</td>
+                </tr>
+                <tr>
+                  <td>Invalid cycle values (non-normalizable)</td>
+                  <td>{qualityReport.issueCounts.invalidCycle}</td>
+                </tr>
+                <tr>
+                  <td>Cycle defaulted to P1Y</td>
+                  <td>{qualityReport.issueCounts.defaultedCycle}</td>
+                </tr>
+                <tr>
+                  <td>currency != settlementCurrency (FX candidates)</td>
+                  <td>{qualityReport.issueCounts.currencySettlementMismatch}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div
+          className="card stack gap-md"
+          style={{
+            borderColor: "var(--warning)",
+            background: "rgba(234, 88, 12, 0.06)",
+            ...(isWarningsExpanded
+              ? { height: "750px", maxHeight: "750px", overflow: "hidden" }
+              : {}),
+          }}
+        >
+          <div className="section-title" style={{ marginBottom: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+            <h3 style={{ color: "var(--warning)", margin: 0 }}>Warnings ({warnings.length})</h3>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => setIsWarningsExpanded((prev) => !prev)}
+            >
+              {isWarningsExpanded ? "Collapse" : "Expand"}
+            </button>
+          </div>
+          <p className="text-sm" style={{ margin: 0 }}>
+            These warnings do not block export. They highlight defaulted or optional values.
+          </p>
+          {isWarningsExpanded && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", maxHeight: "570px", paddingRight: "4px" }}>
+              {warnings.map((warning, index) => (
+                <div
+                  key={`${warning.field}-${index}`}
+                  style={{
+                    padding: "10px 12px",
+                    background: "rgba(234, 88, 12, 0.08)",
+                    border: "1px solid rgba(234, 88, 12, 0.25)",
+                    borderRadius: "8px",
+                    fontSize: "14px",
+                  }}
+                >
+                  <strong>{warning.field}:</strong> {warning.message}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -210,6 +355,26 @@ function ValidatePageContent() {
                       <td>{upload.sampleRows?.[0]?.[mapping.attributeMappings[attr.key] ?? ""] ?? "—"}</td>
                     </tr>
                   ))}
+                {Object.entries(mapping.optionalMappings ?? {}).map(([optionalKey, optionalEntry]) => {
+                  if (!optionalEntry) {
+                    return null;
+                  }
+
+                  const mappedColumn = optionalEntry.source === "column"
+                    ? optionalEntry.value
+                    : `Manual (${optionalEntry.value})`;
+                  const sampleValue = optionalEntry.source === "column"
+                    ? upload.sampleRows?.[0]?.[optionalEntry.value] ?? "—"
+                    : optionalEntry.value;
+
+                  return (
+                    <tr key={`optional-${optionalKey}`}>
+                      <td><strong>{optionalKey}</strong></td>
+                      <td><code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: "4px" }}>{mappedColumn}</code></td>
+                      <td>{sampleValue}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
