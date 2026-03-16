@@ -75,6 +75,8 @@ type ContractLineageRecord = {
   fields: {
     actusField: string;
     csvColumn: string;
+      normalizedValue?: string | number;
+      transformation?: string;
     sourceValue: string;
   }[];
 };
@@ -299,6 +301,22 @@ function ExportPageContent() {
     const link = document.createElement("a");
     link.href = url;
     link.download = normalizeDownloadFileName(downloadFileName, buildPortfolioFileName(contractType, exportResult.exportMode));
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadLineageJSON = () => {
+    if (!exportResult?.contractLineage?.length) return;
+    const payload = {
+      portfolioId: exportResult.portfolioId ?? exportResult.portfolioIdentifier,
+      generatedAt: exportResult.generatedAt,
+      contracts: exportResult.contractLineage,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${exportResult.portfolioIdentifier}_lineage.json`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -608,7 +626,7 @@ function ExportPageContent() {
                       <tr>
                         <th>Contract ID</th>
                         <th>Status</th>
-                        <th>Events</th>
+                        <th>Cashflow Events</th>
                         <th>Message</th>
                       </tr>
                     </thead>
@@ -617,7 +635,15 @@ function ExportPageContent() {
                         <tr key={entry.contractID}>
                           <td>{entry.contractID}</td>
                           <td>{entry.status}</td>
-                          <td>{entry.events.length}</td>
+                          <td>
+                            {entry.events.length === 0 ? (
+                              <span style={{ color: "var(--muted)" }}>—</span>
+                            ) : (
+                              <pre style={{ margin: 0, fontFamily: "monospace", fontSize: "0.78rem", lineHeight: "1.7", background: "transparent", whiteSpace: "pre" }}>
+                                {entry.events.map((ev) => `${ev.type.padEnd(4)} → ${ev.time.slice(0, 10)}`).join("\n")}
+                              </pre>
+                            )}
+                          </td>
                           <td>{entry.message || "-"}</td>
                         </tr>
                       ))}
@@ -786,24 +812,34 @@ function ExportPageContent() {
                     Every ACTUS attribute is traceable to its CSV source column and original value.
                   </p>
                 </div>
-                {isInsightExpanded && (
+                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexShrink: 0 }}>
                   <button
                     className="button secondary"
                     type="button"
-                    onClick={() => {
-                      if (activeInsightPanel === "lineage") {
-                        setActiveInsightPanel(null);
-                        return;
-                      }
-                      setActiveInsightPanel("lineage");
-                      if (!selectedLineageContractId) {
-                        setSelectedLineageContractId(exportResult.contractLineage?.[0]?.contractIdentifier ?? "");
-                      }
-                    }}
+                    onClick={downloadLineageJSON}
+                    title="Download full audit trail as JSON"
                   >
-                    {activeInsightPanel === "lineage" ? "Collapse" : "Expand"}
+                    Download JSON
                   </button>
-                )}
+                  {isInsightExpanded && (
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => {
+                        if (activeInsightPanel === "lineage") {
+                          setActiveInsightPanel(null);
+                          return;
+                        }
+                        setActiveInsightPanel("lineage");
+                        if (!selectedLineageContractId) {
+                          setSelectedLineageContractId(exportResult.contractLineage?.[0]?.contractIdentifier ?? "");
+                        }
+                      }}
+                    >
+                      {activeInsightPanel === "lineage" ? "Collapse" : "Expand"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {activeInsightPanel === "lineage" && (exportResult.contractLineage?.length ?? 0) > 1 && (

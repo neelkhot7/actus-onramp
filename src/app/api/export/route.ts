@@ -6,7 +6,9 @@ import { join } from "node:path";
 import {
   PamAttributeKey,
   mapRowToPamAttributes,
+  normalizeDate,
   normalizeInterestCycle,
+  normalizeInterestRate,
   normalizePamAttributes,
   pamRequiredAttributes,
 } from "@/lib/actus/pam";
@@ -250,6 +252,8 @@ type LineageField = {
   actusField: PamAttributeKey;
   csvColumn: string;
   sourceValue: string;
+  normalizedValue: string | number;
+  transformation: string;
 };
 
 type ContractLineageRecord = {
@@ -515,14 +519,20 @@ function buildContractLineageRecord(params: {
         actusField: attribute.key,
         csvColumn: "(unmapped)",
         sourceValue: "",
+        normalizedValue: "",
+        transformation: "none",
       };
     }
 
     if (hasCsvColumn) {
+      const rawValue = String(params.row[mapped] ?? "");
+      const { normalizedValue, transformation } = computeLineageNormalization(attribute.key, rawValue);
       return {
         actusField: attribute.key,
         csvColumn: mapped,
-        sourceValue: String(params.row[mapped] ?? ""),
+        sourceValue: rawValue,
+        normalizedValue,
+        transformation,
       };
     }
 
@@ -530,6 +540,8 @@ function buildContractLineageRecord(params: {
       actusField: attribute.key,
       csvColumn: "(constant/default)",
       sourceValue: mapped,
+      normalizedValue: mapped,
+      transformation: "none",
     };
   });
 
@@ -540,6 +552,54 @@ function buildContractLineageRecord(params: {
     filename: params.filename,
     fields,
   };
+}
+
+function computeLineageNormalization(
+  actusField: PamAttributeKey,
+  rawValue: string
+): { normalizedValue: string | number; transformation: string } {
+  if (!rawValue) return { normalizedValue: "", transformation: "none" };
+
+  if (actusField === "initialExchangeDate" || actusField === "maturityDate") {
+    const normalized = normalizeDate(rawValue);
+    const changed = normalized && normalized !== rawValue.trim();
+    return {
+      normalizedValue: normalized || rawValue,
+      transformation: changed ? "date_format_normalization" : "none",
+    };
+  }
+
+  if (actusField === "nominalInterestRate") {
+    const hasPercent = rawValue.includes("%");
+    const cleanedNum = parseFloat(rawValue.replace(/%/g, "").replace(/,/g, "").trim());
+    const isPercentForm = hasPercent || (!Number.isNaN(cleanedNum) && cleanedNum >= 1);
+    const normalized = normalizeInterestRate(rawValue);
+    const normalizedNum = normalized ? parseFloat(normalized) : NaN;
+    return {
+      normalizedValue: !Number.isNaN(normalizedNum) ? normalizedNum : rawValue,
+      transformation: isPercentForm && !Number.isNaN(normalizedNum) ? "percentage_to_decimal" : "none",
+    };
+  }
+
+  if (actusField === "notionalPrincipal") {
+    const cleaned = rawValue.replace(/,/g, "").trim();
+    const num = parseFloat(cleaned);
+    return {
+      normalizedValue: !Number.isNaN(num) ? num : rawValue,
+      transformation: cleaned !== rawValue.trim() ? "comma_normalization" : "none",
+    };
+  }
+
+  if (actusField === "cycleOfInterestPayment") {
+    const normalized = normalizeInterestCycle(rawValue);
+    const changed = normalized && normalized !== rawValue.trim();
+    return {
+      normalizedValue: normalized || rawValue,
+      transformation: changed ? "cycle_normalization" : "none",
+    };
+  }
+
+  return { normalizedValue: rawValue, transformation: "none" };
 }
 
 function coerceOptionalNumericAttributes(
