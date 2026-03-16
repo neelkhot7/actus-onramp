@@ -109,6 +109,8 @@ function MappingPageContent() {
   const portfolioSuffix = portfolioId ? `&portfolioId=${portfolioId}` : "";
   const queueSuffix = queue ? `&queue=${encodeURIComponent(queue)}` : "";
   const nextHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=${contractType}${portfolioSuffix}${queueSuffix}`;
+  const continueWithPamHref = `/mapping/configure?uploadId=${uploadId ?? ""}&contractType=PAM${portfolioSuffix}${queueSuffix}`;
+  const isPreviewOnlySelection = contractType !== "PAM";
 
   // In portfolio mode, once a contract type has been chosen for the first file,
   // subsequent files skip this selection step entirely — the portfolio-level type is locked.
@@ -183,14 +185,35 @@ function MappingPageContent() {
           ))}
         </div>
 
+        {isPreviewOnlySelection && (
+          <div className="card stack" style={{ borderColor: "var(--warning)", background: "rgba(234, 88, 12, 0.06)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span className="badge draft" title={previewTooltip}>Preview Only</span>
+              <p className="text-sm" style={{ margin: 0, color: "var(--muted)" }}>
+                Mapping is available for PAM only. Continue with PAM to configure mappings, or return home.
+              </p>
+            </div>
+          </div>
+        )}
+
         <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
           <Link className="button secondary" href={portfolioId ? `/upload?mode=portfolio&portfolioId=${portfolioId}` : "/upload"}>
             Previous
           </Link>
-          {uploadId && (
+          {uploadId && !isPreviewOnlySelection && (
             <Link className="button" href={nextHref}>
               Continue to Mapping
             </Link>
+          )}
+          {uploadId && isPreviewOnlySelection && (
+            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <Link className="button" href={continueWithPamHref}>
+                Continue with PAM
+              </Link>
+              <Link className="button secondary" href="/">
+                Return to Home
+              </Link>
+            </div>
           )}
         </div>
       </div>
