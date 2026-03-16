@@ -372,6 +372,33 @@ function ExportPageContent() {
               </label>
             </div>
           </div>
+          {portfolioId && (
+            <div style={{
+              padding: "10px 14px",
+              borderRadius: "8px",
+              background: "rgba(59, 130, 246, 0.06)",
+              border: "1px solid rgba(59, 130, 246, 0.25)",
+              fontSize: "13px",
+              color: "var(--muted)",
+              lineHeight: "1.5",
+            }}>
+              {sessionUploadIds && sessionUploadIds.length > 0 ? (
+                <>
+                  <strong style={{ color: "var(--foreground)" }}>Session scope:</strong>{" "}
+                  This export covers the {sessionUploadIds.length} file{sessionUploadIds.length === 1 ? "" : "s"} uploaded in this session.
+                  All previously uploaded files in this portfolio are stored and will be included
+                  when you export from the{" "}
+                  <a href={`/portfolio/${portfolioId}`} style={{ color: "var(--primary)" }}>portfolio dashboard</a> without a session scope.
+                </>
+              ) : (
+                <>
+                  <strong style={{ color: "var(--foreground)" }}>Portfolio export:</strong>{" "}
+                  This export includes <strong>all files ever uploaded to this portfolio</strong>, not just the current session.
+                  Every batch previously added to this portfolio will be processed and merged into the output.
+                </>
+              )}
+            </div>
+          )}
           <div title={isPreviewOnly ? previewTooltip : undefined}>
             <button className="button" onClick={runExport} disabled={loading || isPreviewOnly} style={{ width: "100%" }}>
               {isPreviewOnly
