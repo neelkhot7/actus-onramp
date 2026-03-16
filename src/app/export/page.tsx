@@ -220,26 +220,62 @@ function ExportPageContent() {
     setError(null);
     setExportResult((current) => (current ? { ...current, simulation: null } : current));
 
-    const simulationRun = await fetch("/api/actus/simulate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contracts: exportResult.contracts }),
-    });
-
-    const simulationPayload = await simulationRun.json().catch(() => null) as ActusSimulationResult | { error?: string } | null;
-
-    if (!simulationRun.ok || !simulationPayload || !("requested" in simulationPayload)) {
-      const fallbackError = simulationPayload && "error" in simulationPayload
-        ? simulationPayload.error
-        : "Simulation failed";
-      setError(fallbackError ?? "Simulation failed");
-      setSimulationProgress(100);
-      setSimulationStatus("Simulation failed.");
-      setSimulationLoading(false);
-      return;
+    // Split into batches to stay under Vercel's ~4.5 MB request body limit.
+    const BATCH_SIZE = 400;
+    const allContracts = exportResult.contracts;
+    const batches: Record<string, unknown>[][] = [];
+    for (let i = 0; i < allContracts.length; i += BATCH_SIZE) {
+      batches.push(allContracts.slice(i, i + BATCH_SIZE));
     }
 
-    setExportResult((current) => current ? { ...current, simulation: simulationPayload } : current);
+    let allResults: ActusSimulationStream[] = [];
+    let lastEndpoint = "";
+    let anyBatchFailed = false;
+
+    for (let b = 0; b < batches.length; b++) {
+      const batchProgress = Math.round(20 + ((b / batches.length) * 70));
+      setSimulationProgress(batchProgress);
+      setSimulationStatus(
+        batches.length > 1
+          ? `Simulating batch ${b + 1} of ${batches.length}...`
+          : "Submitting ACTUS simulation request..."
+      );
+
+      const simulationRun = await fetch("/api/actus/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contracts: batches[b] }),
+      });
+
+      const simulationPayload = await simulationRun.json().catch(() => null) as ActusSimulationResult | { error?: string } | null;
+
+      if (!simulationRun.ok || !simulationPayload || !("requested" in simulationPayload)) {
+        const fallbackError = simulationPayload && "error" in simulationPayload
+          ? simulationPayload.error
+          : "Simulation failed";
+        setError(fallbackError ?? "Simulation failed");
+        setSimulationProgress(100);
+        setSimulationStatus("Simulation failed.");
+        setSimulationLoading(false);
+        return;
+      }
+
+      lastEndpoint = simulationPayload.endpoint;
+      if (!simulationPayload.ok) anyBatchFailed = true;
+      allResults = [...allResults, ...simulationPayload.results];
+    }
+
+    const totalSucceeded = allResults.filter((r) => r.status === "Success").length;
+    const mergedResult: ActusSimulationResult = {
+      requested: true,
+      endpoint: lastEndpoint,
+      ok: !anyBatchFailed && allResults.length - totalSucceeded === 0,
+      succeeded: totalSucceeded,
+      failed: allResults.length - totalSucceeded,
+      results: allResults,
+    };
+
+    setExportResult((current) => current ? { ...current, simulation: mergedResult } : current);
     setSimulationProgress(100);
     setSimulationStatus("Simulation complete.");
     setSimulationLoading(false);
