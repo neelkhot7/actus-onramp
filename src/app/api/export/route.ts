@@ -714,7 +714,104 @@ function buildActusCeSafePayload(
     cePayload.statusDate = payload.initialExchangeDate;
   }
 
+  // Guard: cycleAnchorDateOfRateReset must not be in the past relative to statusDate.
+  // The ACTUS RF20 engine throws NoSuchElementException when it cannot find a future
+  // reset date from a stale anchor (Optional.get() on empty).
+  // Fix: advance the anchor to the next cycle occurrence >= statusDate, or strip it if
+  // no cycle is available.
+  const effectiveStatusDate = cePayload.statusDate as string | undefined;
+  const anchorStr = cePayload.cycleAnchorDateOfRateReset as string | undefined;
+  if (anchorStr && effectiveStatusDate && anchorStr < effectiveStatusDate) {
+    const cycleStr = cePayload.cycleOfRateReset as string | undefined;
+    const advanced = advancePastRateResetAnchor(anchorStr, effectiveStatusDate, cycleStr);
+    if (advanced) {
+      cePayload.cycleAnchorDateOfRateReset = advanced;
+    } else {
+      delete cePayload.cycleAnchorDateOfRateReset;
+    }
+  }
+
+  // Fix 1: contractPerformance "DFLT" without the required default-event attributes
+  // (terminationDate / settlementAmount) causes the RF20 engine to fail.
+  // Coerce to "PF" (performing) when those fields are absent.
+  const perf = cePayload.contractPerformance as string | undefined;
+  if (perf === "DFLT" && !cePayload.terminationDate) {
+    cePayload.contractPerformance = "PF";
+  }
+
+  // Fix 2: Rate reset group requires cycleOfRateReset to be present.
+  // Without it the engine cannot compute future reset dates and throws.
+  // If cycleOfRateReset is absent, strip the entire floating-rate group so the
+  // contract is treated as fixed-rate (nominalInterestRate is already set).
+  if (!cePayload.cycleOfRateReset) {
+    for (const k of [
+      "cycleAnchorDateOfRateReset", "rateSpread", "rateMultiplier",
+      "lifeCap", "lifeFloor", "periodCap", "periodFloor",
+      "nextResetRate", "marketObjectCodeOfRateReset",
+      "cyclePointOfRateReset", "fixingPeriod",
+    ] as const) {
+      delete cePayload[k];
+    }
+  }
+
+  // Fix 3: cycleOfOptionality without a complete optionality setup causes RF20 failures.
+  // For standard PAM contracts (no prepayment cycle or purchase/termination pricing),
+  // strip the optionality cycle fields; penaltyRate and prepaymentEffect are fine alone.
+  if (cePayload.cycleOfOptionality && !cePayload.purchaseDate && !cePayload.priceAtPurchaseDate) {
+    delete cePayload.cycleOfOptionality;
+    delete cePayload.cycleAnchorDateOfOptionality;
+    delete cePayload.optionExerciseEndDate;
+  }
+
+  // Fix 4: feeBasis must be a recognised ACTUS RF20 enum value ("A" or "N").
+  // Strip unrecognised values to avoid HttpMessageNotReadableException.
+  const fb = cePayload.feeBasis as string | undefined;
+  if (fb !== undefined && fb !== "A" && fb !== "N") {
+    delete cePayload.feeBasis;
+    delete cePayload.feeRate;
+    delete cePayload.feeAccrued;
+    delete cePayload.cycleOfFee;
+    delete cePayload.cycleAnchorDateOfFee;
+  }
+
   return cePayload;
+}
+
+/**
+ * Advances a rate-reset anchor date to the next ISO 8601 cycle occurrence that is
+ * >= the given statusDate.  Supports P{n}M and P{n}Y cycles.
+ * Returns null if the cycle cannot be parsed (caller should strip the anchor).
+ */
+function advancePastRateResetAnchor(
+  anchorIso: string,
+  statusIso: string,
+  cycleStr: string | undefined
+): string | null {
+  if (!cycleStr) return null;
+
+  // Parse ISO partial durations: P1M, P3M, P6M, P1Y, P2Y …
+  const monthMatch = cycleStr.match(/^P(\d+)M/i);
+  const yearMatch = cycleStr.match(/^P(\d+)Y/i);
+  const monthsPerStep = monthMatch ? parseInt(monthMatch[1], 10) : yearMatch ? parseInt(yearMatch[1], 10) * 12 : 0;
+  if (monthsPerStep <= 0) return null;
+
+  const anchor = new Date(anchorIso);
+  const status = new Date(statusIso);
+  if (isNaN(anchor.getTime()) || isNaN(status.getTime())) return null;
+
+  // Step forward in cycle increments until anchor >= status
+  let candidate = new Date(anchor);
+  let iterations = 0;
+  while (candidate < status && iterations < 6000) {
+    candidate = new Date(candidate);
+    candidate.setMonth(candidate.getMonth() + monthsPerStep);
+    iterations++;
+  }
+
+  if (candidate < status) return null; // safety: shouldn't happen
+  // Format back to ACTUS timestamp "YYYY-MM-DDTHH:MM:SS"
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${candidate.getFullYear()}-${pad(candidate.getMonth() + 1)}-${pad(candidate.getDate())}T00:00:00`;
 }
 
 async function runActusNativeSimulation(
