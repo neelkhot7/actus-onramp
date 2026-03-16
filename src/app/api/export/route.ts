@@ -636,12 +636,6 @@ function buildActusCeSafePayload(
 ): Record<string, unknown> {
   const ACTUS_NATIVE_OPTIONAL_PAM_KEYS: PamOptionalAttributeKey[] = [
     "statusDate",
-    "lifeCap",
-    "lifeFloor",
-    "periodCap",
-    "periodFloor",
-    "rateSpread",
-    "rateMultiplier",
     "accruedInterest",
     "marketObjectCode",
     "calendar",
@@ -664,18 +658,9 @@ function buildActusCeSafePayload(
     "terminationDate",
     "priceAtTerminationDate",
     "creditLineAmount",
-    "optionExerciseEndDate",
-    "cycleAnchorDateOfOptionality",
-    "cycleOfOptionality",
     "penaltyType",
     "penaltyRate",
     "prepaymentEffect",
-    "cycleAnchorDateOfRateReset",
-    "cycleOfRateReset",
-    "marketObjectCodeOfRateReset",
-    "cyclePointOfRateReset",
-    "fixingPeriod",
-    "nextResetRate",
     "settlementCurrency",
   ];
 
@@ -714,21 +699,25 @@ function buildActusCeSafePayload(
     cePayload.statusDate = payload.initialExchangeDate;
   }
 
-  // Guard: cycleAnchorDateOfRateReset must not be in the past relative to statusDate.
-  // The ACTUS RF20 engine throws NoSuchElementException when it cannot find a future
-  // reset date from a stale anchor (Optional.get() on empty).
-  // Fix: advance the anchor to the next cycle occurrence >= statusDate, or strip it if
-  // no cycle is available.
-  const effectiveStatusDate = cePayload.statusDate as string | undefined;
-  const anchorStr = cePayload.cycleAnchorDateOfRateReset as string | undefined;
-  if (anchorStr && effectiveStatusDate && anchorStr < effectiveStatusDate) {
-    const cycleStr = cePayload.cycleOfRateReset as string | undefined;
-    const advanced = advancePastRateResetAnchor(anchorStr, effectiveStatusDate, cycleStr);
-    if (advanced) {
-      cePayload.cycleAnchorDateOfRateReset = advanced;
-    } else {
-      delete cePayload.cycleAnchorDateOfRateReset;
-    }
+  // PAM export mode intentionally omits floating-rate and optionality fields.
+  for (const key of [
+    "lifeCap",
+    "lifeFloor",
+    "periodCap",
+    "periodFloor",
+    "rateMultiplier",
+    "rateSpread",
+    "nextResetRate",
+    "cycleOfRateReset",
+    "cycleAnchorDateOfRateReset",
+    "marketObjectCodeOfRateReset",
+    "cyclePointOfRateReset",
+    "fixingPeriod",
+    "optionExerciseEndDate",
+    "cycleAnchorDateOfOptionality",
+    "cycleOfOptionality",
+  ] as const) {
+    delete cePayload[key];
   }
 
   // Fix 1: contractPerformance "DFLT" without the required default-event attributes
@@ -775,43 +764,6 @@ function buildActusCeSafePayload(
   }
 
   return cePayload;
-}
-
-/**
- * Advances a rate-reset anchor date to the next ISO 8601 cycle occurrence that is
- * >= the given statusDate.  Supports P{n}M and P{n}Y cycles.
- * Returns null if the cycle cannot be parsed (caller should strip the anchor).
- */
-function advancePastRateResetAnchor(
-  anchorIso: string,
-  statusIso: string,
-  cycleStr: string | undefined
-): string | null {
-  if (!cycleStr) return null;
-
-  // Parse ISO partial durations: P1M, P3M, P6M, P1Y, P2Y …
-  const monthMatch = cycleStr.match(/^P(\d+)M/i);
-  const yearMatch = cycleStr.match(/^P(\d+)Y/i);
-  const monthsPerStep = monthMatch ? parseInt(monthMatch[1], 10) : yearMatch ? parseInt(yearMatch[1], 10) * 12 : 0;
-  if (monthsPerStep <= 0) return null;
-
-  const anchor = new Date(anchorIso);
-  const status = new Date(statusIso);
-  if (isNaN(anchor.getTime()) || isNaN(status.getTime())) return null;
-
-  // Step forward in cycle increments until anchor >= status
-  let candidate = new Date(anchor);
-  let iterations = 0;
-  while (candidate < status && iterations < 6000) {
-    candidate = new Date(candidate);
-    candidate.setMonth(candidate.getMonth() + monthsPerStep);
-    iterations++;
-  }
-
-  if (candidate < status) return null; // safety: shouldn't happen
-  // Format back to ACTUS timestamp "YYYY-MM-DDTHH:MM:SS"
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${candidate.getFullYear()}-${pad(candidate.getMonth() + 1)}-${pad(candidate.getDate())}T00:00:00`;
 }
 
 async function runActusNativeSimulation(
