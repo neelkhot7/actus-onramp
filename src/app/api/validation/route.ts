@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { mapRowToPamAttributes, normalizeInterestCycle, normalizePamAttributes } from "@/lib/actus/pam";
 import { mapOptionalPamAttributes, normalizeOptionalPamAttributes } from "@/lib/actus/optionalAttributes";
-import { validatePam, validatePamOptionalAttributes } from "@/lib/validation";
+import { type ValidationIssue, validatePam, validatePamOptionalAttributes } from "@/lib/validation";
 import { getMappingById, getUpload } from "@/lib/persistence";
 
 export const runtime = "nodejs";
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     currencySettlementMismatch: 0,
   };
 
-  const errorBreakdown = new Map<string, { field: string; message: string; count: number }>();
+  const errorBreakdown = new Map<string, { field: ValidationIssue["field"]; message: string; count: number }>();
   let validContracts = 0;
   let invalidContracts = 0;
 

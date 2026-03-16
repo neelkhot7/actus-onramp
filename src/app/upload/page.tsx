@@ -39,6 +39,13 @@ type DemoInput = {
   description: string;
 };
 
+type DemoPreview = {
+  fileName: string;
+  columns: string[];
+  sampleRows: Record<string, string>[];
+  totalRows: number;
+};
+
 const DEMO_INPUTS: DemoInput[] = [
   {
     fileName: "actus_dataset_50_rows.csv",
@@ -107,6 +114,8 @@ export default function UploadPage() {
   const [result, setResult] = useState<UploadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedDemoFiles, setSelectedDemoFiles] = useState<string[]>([]);
+  const [demoPreview, setDemoPreview] = useState<DemoPreview | null>(null);
+  const [loadingDemoPreview, setLoadingDemoPreview] = useState<string | null>(null);
 
   const handleDemoSelect = async (demo: DemoInput) => {
     setError(null);
@@ -154,6 +163,27 @@ export default function UploadPage() {
     for (const demo of demosToAdd) {
       // Reuse single-file loader so both individual and portfolio handling remain consistent.
       await handleDemoSelect(demo);
+    }
+  };
+
+  const handleOpenDemoPreview = async (demo: DemoInput) => {
+    setError(null);
+    setLoadingDemoPreview(demo.fileName);
+
+    try {
+      const response = await fetch(
+        `/api/demo-files/${encodeURIComponent(demo.fileName)}?view=preview`
+      );
+      if (!response.ok) {
+        throw new Error(`Unable to preview ${demo.fileName}`);
+      }
+
+      const preview = (await response.json()) as DemoPreview;
+      setDemoPreview(preview);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not preview demo file.");
+    } finally {
+      setLoadingDemoPreview(null);
     }
   };
 
@@ -433,9 +463,28 @@ export default function UploadPage() {
               )}
               <div className="stack" style={{ gap: "4px" }}>
                 {DEMO_INPUTS.map((demo) => (
-                  <p key={`${demo.fileName}-desc`} className="text-sm" style={{ margin: 0 }}>
-                    <strong>{demo.fileName}</strong>: {demo.description}
-                  </p>
+                  <div
+                    key={`${demo.fileName}-desc`}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <p className="text-sm" style={{ margin: 0 }}>
+                      <strong>{demo.fileName}</strong>: {demo.description}
+                    </p>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => void handleOpenDemoPreview(demo)}
+                      disabled={loadingDemoPreview === demo.fileName}
+                    >
+                      {loadingDemoPreview === demo.fileName ? "Loading Preview..." : "Preview"}
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -463,6 +512,42 @@ export default function UploadPage() {
         </form>
         {error && <p className="text-error" style={{ fontWeight: "600", marginTop: "12px" }}>⚠️ {error}</p>}
       </div>
+
+      {demoPreview && (
+        <div className="card stack gap-md">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
+            <div>
+              <h3 style={{ marginBottom: "4px" }}>Demo File Preview</h3>
+              <p className="text-sm" style={{ margin: 0 }}>
+                {demoPreview.fileName} · {demoPreview.totalRows} total rows · showing first {demoPreview.sampleRows.length}
+              </p>
+            </div>
+            <button type="button" className="button secondary" onClick={() => setDemoPreview(null)}>
+              Close Preview
+            </button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  {demoPreview.columns.map((col) => (
+                    <th key={col}>{col}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {demoPreview.sampleRows.map((row, idx) => (
+                  <tr key={`${demoPreview.fileName}-row-${idx}`}>
+                    {demoPreview.columns.map((col) => (
+                      <td key={`${demoPreview.fileName}-${idx}-${col}`}>{row[col]}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {result && (
         <div className="card stack gap-md">
