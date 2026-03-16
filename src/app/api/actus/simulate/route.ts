@@ -23,6 +23,7 @@ type ActusSimulationResult = {
   requested: boolean;
   endpoint: string;
   ok: boolean;
+  reachable: boolean;
   succeeded: number;
   failed: number;
   results: ActusSimulationStream[];
@@ -38,7 +39,8 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await runActusNativeSimulation(contracts);
-  return NextResponse.json(result, { status: result.ok ? 200 : 502 });
+  // 502 only when Railway is unreachable; contract-level failures are reported in the body
+  return NextResponse.json(result, { status: result.reachable ? 200 : 502 });
 }
 
 async function runActusNativeSimulation(
@@ -64,6 +66,7 @@ async function runActusNativeSimulation(
       return {
         requested: true,
         endpoint,
+        reachable: true,
         ok: false,
         succeeded: 0,
         failed: contracts.length,
@@ -83,6 +86,7 @@ async function runActusNativeSimulation(
     return {
       requested: true,
       endpoint,
+      reachable: true,
       ok: failed === 0,
       succeeded,
       failed,
@@ -95,6 +99,7 @@ async function runActusNativeSimulation(
     return {
       requested: true,
       endpoint,
+      reachable: false,
       ok: false,
       succeeded: 0,
       failed: contracts.length,

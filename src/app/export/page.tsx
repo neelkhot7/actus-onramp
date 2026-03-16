@@ -51,6 +51,7 @@ type ActusSimulationResult = {
   requested: boolean;
   endpoint: string;
   ok: boolean;
+  reachable?: boolean;
   succeeded: number;
   failed: number;
   results: ActusSimulationStream[];
@@ -249,10 +250,11 @@ function ExportPageContent() {
 
       const simulationPayload = await simulationRun.json().catch(() => null) as ActusSimulationResult | { error?: string } | null;
 
-      if (!simulationRun.ok || !simulationPayload || !("requested" in simulationPayload)) {
+      // Abort only on true network failure (Railway unreachable → 502 + no valid body)
+      if (!simulationPayload || !("requested" in simulationPayload)) {
         const fallbackError = simulationPayload && "error" in simulationPayload
           ? simulationPayload.error
-          : "Simulation failed";
+          : "Simulation failed — could not reach ACTUS server";
         setError(fallbackError ?? "Simulation failed");
         setSimulationProgress(100);
         setSimulationStatus("Simulation failed.");
