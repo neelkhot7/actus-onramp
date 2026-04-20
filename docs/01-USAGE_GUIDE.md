@@ -194,13 +194,43 @@ Example:
 
 ### Auto-Suggestion
 
-ACTUS OnRamp analyzes your column names and suggests mappings:
+ACTUS OnRamp analyzes your column names and suggests mappings using intelligent keyword matching:
 
 ```
 Column "contractRole" → Suggests: contractRole ✓
 Column "startDate" → Suggests: initialExchangeDate ✓
 Column "principal" → Suggests: notionalPrincipal ✓
 ```
+
+**How auto-suggestion works:**
+
+Each ACTUS field has a set of keyword hints. When you upload a file, the system:
+
+1. Normalizes column names (lowercase, remove special characters)
+2. Matches them against field keywords
+3. Scores matches (exact = 10 points, substring = 7, fuzzy = 5+)
+4. Selects the highest-scoring column for each field
+5. Prevents duplicate column usage
+
+**Examples of keyword hints:**
+
+- **contractRole**: "role", "contractrole", "ctr_role_ind", "ctr_role_flag"
+- **currency**: "ccy", "currency", "iso", "iso_ccy_cd"
+- **initialExchangeDate**: "initial", "start", "issue", "ied", "fin_evt_ied_dt"
+- **maturityDate**: "maturity", "end", "expiry", "mat", "ctr_mat_final_dt"
+- **notionalPrincipal**: "notional", "principal", "loan", "amount", "amt"
+- **nominalInterestRate**: "rate", "interest", "coupon", "%", "int_nom_rt"
+
+**Smart matching for tricky fields:**
+
+- **notionalPrincipal**: Uses scoring to pick the "most principal" looking column, avoiding greedy false matches
+- **cycleOfInterestPayment**: Looks for semantic pairs like "payment frequency" or "interest cycle", avoiding unrelated rate columns
+
+**What's NOT hardcoded:**
+
+ACTUS OnRamp does **not** hardcode column-to-field mappings. Only the keyword hints and matching rules are predefined. Your column names determine the suggestions—use clear, semantic names for better auto-matching.
+
+For technical details, see [Mapping Field Detection Algorithm](02-SYSTEM_DESIGN.md#mapping-field-detection-algorithm).
 
 ### Manual Mapping
 

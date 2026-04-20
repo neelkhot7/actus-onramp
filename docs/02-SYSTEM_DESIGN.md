@@ -176,6 +176,58 @@ Features:
 - Optional attribute mappings support
 - Versioned mappings per upload (latest mapping retrieval)
 
+#### Mapping Field Detection Algorithm
+
+The system automatically suggests field mappings using intelligent keyword matching on column headers. **No hardcoding of actual mappings—only keyword hints and scoring rules.**
+
+**How it works:**
+
+1. **Column Name Normalization**
+   - Convert to lowercase
+   - Remove special characters and whitespace
+   - Example: "Contract_Role" → "contractrole"
+
+2. **Keyword Matching**
+   - Each ACTUS field has a predefined list of keyword hints
+   - Column names are checked against these hints
+   - Example: Column "role" matches hints for `contractRole` field
+
+3. **Scoring Logic**
+   - Exact match: score = 10
+   - Substring match: score = 7
+   - Partial fuzzy match: score = 5+
+   - Highest-scoring column is auto-assigned
+
+4. **Smart Matching for Complex Fields**
+   
+   **notionalPrincipal** (lines 331-365 in `src/lib/actus/pam.ts`):
+   - Scored matching: "notional" (+6), "principal" (+6), "loan" (+4), "amount" (+3)
+   - Excludes weak patterns: "id", "code", "number", "status", "type", "date", "name"
+   - Picks highest-scoring column to avoid greedy matching
+   
+   **cycleOfInterestPayment** (lines 299-330 in `src/lib/actus/pam.ts`):
+   - Prefers ACTUS-style names: "cycleofinterestpayment", "intpmtcyccd"
+   - Then semantic pairing: ("cycle" OR "frequency") + ("interest" OR "payment")
+   - Avoids rate-reset columns: excludes "periodcap", "periodfloor", "rate", "spread"
+
+5. **Optional Fields**
+   - Same logic for ~40 optional PAM attributes
+   - Each optional attribute has its own keyword hints list
+   - Examples: fees, calendar, rate reset, settlement fields
+
+**Key Implementation Details:**
+
+- **suggestPamMapping()** (`src/lib/actus/pam.ts:245`): Suggests required field mappings
+- **suggestPamOptionalMappings()** (`src/lib/actus/optionalAttributes.ts:203`): Suggests optional field mappings
+- **findBestOptionalColumn()** (`src/lib/actus/optionalAttributes.ts:316`): Scoring algorithm for optional fields
+- Keyword hints stored in code: `keywordHints` (required), `OPTIONAL_ATTRIBUTE_HINTS` (optional)
+
+**User Control:**
+
+- Users see auto-suggestions but can override any mapping in the UI
+- Manual column selection available for all fields
+- Validation enforces required field coverage before export
+
 ### 4. Validation Module (`src/lib/validation.ts` + `src/app/api/validation/route.ts`)
 
 Responsibility: Validate normalized attributes before export.

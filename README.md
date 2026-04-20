@@ -58,6 +58,54 @@ All documentation is available in this directory and through the web interface a
 - **Auth**: none beyond minimal sessionless flow (ready to add email/OAuth if needed).
 - **Deterministic**: all business logic is readable and auditable; no AI/ML or hidden transformations.
 
+## How Mapping Field Detection Works
+
+When you upload a CSV/XLSX file, ACTUS OnRamp automatically **suggests** mappings from your column headers to ACTUS fields using intelligent keyword matching—**no hardcoding of actual mappings**.
+
+### The Matching Algorithm
+
+For each ACTUS field, the system has a predefined set of keyword hints. During upload:
+
+1. **Column names are normalized**: lowercased, special characters removed
+2. **Keywords are matched**: each column is tested against the field's keyword hints
+3. **Matches are scored**: exact matches, substring matches, fuzzy matches rated differently
+4. **First available match wins**: to prevent duplicate column usage
+5. **You can override**: the UI lets you correct auto-suggestions manually
+
+### Keyword Hints (Examples)
+
+- **contractRole**: `"role"`, `"contractrole"`, `"ctr_role_ind"`
+- **currency**: `"ccy"`, `"currency"`, `"iso_ccy_cd"`
+- **initialExchangeDate**: `"initial"`, `"start"`, `"ied"`, `"fin_evt_ied_dt"`
+- **maturityDate**: `"maturity"`, `"end"`, `"mat"`, `"ctr_mat_final_dt"`
+- **notionalPrincipal**: `"notional"`, `"principal"`, `"loan"`, `"amount"`
+- **nominalInterestRate**: `"rate"`, `"interest"`, `"coupon"`, `"int_nom_rt_pct"`
+
+### Smart Matching for Complex Fields
+
+**notionalPrincipal**: Scored matching to avoid greedy columns
+- Looks for "notional" (+6 points), "principal" (+6), "loan" (+4), "amount" (+3)
+- Excludes weak patterns like columns named "id", "code", "number", "status"
+
+**cycleOfInterestPayment**: Semantic pairing
+- Prefers ACTUS-style names first ("cycleofinterestpayment", "intpmtcyccd")
+- Then looks for semantic pairs: ("cycle" OR "frequency") + ("interest" OR "payment")
+- Avoids rate-reset columns (excludes "periodcap", "periodfloor", "rate", "spread")
+
+### Optional Fields
+
+The same logic applies to ~40 optional PAM attributes (calendar, fees, rate reset, etc.), each with its own keyword hints list and scoring.
+
+### What's NOT Hardcoded
+
+✓ **Keyword hint lists** — defined in code  
+✓ **Scoring rules** — exact/substring/fuzzy weights  
+✓ **ACTUS field names** — the 9 required PAM fields + ~40 optional fields  
+
+❌ **Column-to-field assignments** — dynamically matched per upload based on your column headers
+
+For details, see [How Field Mapping Detection Works](docs/02-SYSTEM_DESIGN.md#mapping-field-detection-algorithm) in the System Design docs.
+
 ### Project layout
 - `app/upload` → Step 1 upload and profiling
 - `app/mapping` → Step 2 contract type + Step 3 mapping
