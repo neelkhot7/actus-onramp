@@ -260,7 +260,7 @@ Environment:
 3. Set `DATABASE_URL` to a production database (Vercel Postgres or a managed SQLite). Prisma is lightweight and works on Vercel serverless.
 4. Deploy. Route handlers run as serverless functions; no extra config required.
 
-### Usage flow (what judges should see)
+### Usage flow
 1. **Upload** a CSV; columns and sample rows are captured.
 2. **Select contract type**; PAM is marked supported, ANN/LAM preview-only.
 3. **Map** CSV columns to ACTUS PAM attributes (required vs optional marked; suggestions for common headers).
